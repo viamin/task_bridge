@@ -67,7 +67,7 @@ gem "google-apis-calendar_v3", "~> 0.58"
 gem "google-apis-keep_v1", "~> 0.18"
 
 # https://github.com/ruby/json
-gem "json", "~> 3.1"
+gem "json", "~> 3.2"
 
 # https://github.com/jnunemaker/httparty
 gem "httparty", "~> 0.25"
