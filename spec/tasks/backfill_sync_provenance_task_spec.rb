@@ -87,6 +87,19 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     item
   end
 
+  def expect_no_external_provider_writes
+    expect_any_instance_of(Omnifocus::Service).not_to receive(:add_item)
+    expect_any_instance_of(Omnifocus::Service).not_to receive(:update_item)
+    expect_any_instance_of(Asana::Service).not_to receive(:add_item)
+    expect_any_instance_of(Asana::Service).not_to receive(:update_item)
+    expect_any_instance_of(GoogleTasks::Service).not_to receive(:add_item)
+    expect_any_instance_of(GoogleTasks::Service).not_to receive(:update_item)
+    expect(HTTParty).not_to receive(:post)
+    expect(HTTParty).not_to receive(:put)
+    expect(HTTParty).not_to receive(:patch)
+    expect(HTTParty).not_to receive(:delete)
+  end
+
   it "backfills explicit source and mapping provenance idempotently" do
     collection = SyncCollection.create!(title: "Buy milk")
     source_item = test_item_class.create!(
@@ -166,17 +179,29 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     expect(collection.updated_at).to eq(first_run[:collection_updated_at])
   end
 
-  it "seeds idempotent baseline snapshots for existing OmniFocus, Asana, GitHub, and Google Tasks items" do
+  it "seeds idempotent baseline snapshots for persisted OmniFocus, Asana, GitHub, and Google Tasks items" do
     omnifocus = existing_item(
-      source_item_class("BackfillOmniFocusItem", "OmniFocus"),
+      Omnifocus::Task,
       external_id: "of-1", service_name: "OmniFocus"
     )
-    asana = existing_item(source_item_class("BackfillAsanaItem", "Asana"),
+    asana = existing_item(Asana::Task,
                           external_id: "asana-1", service_name: "Asana:work")
-    github = existing_item(source_item_class("BackfillGitHubItem", "GitHub"),
+    github = existing_item(Github::Issue,
                            external_id: "issue-1", service_name: "GitHub:repo-1")
-    google_tasks = existing_item(source_item_class("BackfillGoogleTasksItem", "Google Tasks"),
+    google_tasks = existing_item(GoogleTasks::Task,
                                  external_id: "google-1", service_name: "Google Tasks")
+    expected_metadata = {
+      omnifocus.external_id => omnifocus.normalized_metadata.stringify_keys,
+      asana.external_id => asana.normalized_metadata.stringify_keys,
+      github.external_id => github.normalized_metadata.stringify_keys,
+      google_tasks.external_id => google_tasks.normalized_metadata.stringify_keys
+    }
+
+    expect_any_instance_of(Omnifocus::Task).to receive(:normalized_metadata).and_call_original
+    expect_any_instance_of(Asana::Task).to receive(:normalized_metadata).and_call_original
+    expect_any_instance_of(Github::Issue).to receive(:normalized_metadata).and_call_original
+    expect_any_instance_of(GoogleTasks::Task).to receive(:normalized_metadata).and_call_original
+    expect_no_external_provider_writes
 
     travel_to(Time.zone.parse("2026-10-01T12:00:00Z")) do
       task.invoke
@@ -206,6 +231,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
       aggregate_failures do
         expect(row.payload.fetch("item_key")).to eq(item.item_key)
         expect(row.payload.fetch("source")).to eq(Outbox::SourceIdentity.for(item).stringify_keys)
+        expect(row.payload.fetch("metadata")).to eq(expected_metadata.fetch(row.external_id))
       end
     end
     expect(OutboxEntry.where(record_kind: "observation")).to be_empty
