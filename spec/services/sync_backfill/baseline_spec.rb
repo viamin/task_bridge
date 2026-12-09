@@ -3,7 +3,13 @@
 require "rails_helper"
 
 RSpec.describe SyncBackfill::Baseline do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:backfilled_at) { Time.zone.parse("2026-10-01T12:00:00Z") }
+  # The observation time the persisted item already records (#222): it must
+  # reach the baseline row and payload untouched, staying distinct from the
+  # backfill run time above.
+  let(:observed_at) { Time.zone.parse("2026-09-15T09:30:00Z") }
   let(:item_class) do
     stub_const("SyncBackfillBaselineSpecItem", Class.new(Base::SyncItem) do
       def self.attribute_map
@@ -23,13 +29,18 @@ RSpec.describe SyncBackfill::Baseline do
   before { item_class }
 
   def existing_item(external_id:, service_name: "Asana")
-    item_class.create!(
-      source_service_name: service_name,
-      title: "Existing #{external_id}",
-      external_id:,
-      notes: "Existing notes",
-      last_modified: Time.zone.parse("2026-09-01T10:00:00Z")
-    )
+    # Created under travel so the item carries the observation provenance an
+    # established deployment already holds (#222): a recorded
+    # first/last_observed_at that predates the backfill run.
+    travel_to(observed_at) do
+      item_class.create!(
+        source_service_name: service_name,
+        title: "Existing #{external_id}",
+        external_id:,
+        notes: "Existing notes",
+        last_modified: Time.zone.parse("2026-09-01T10:00:00Z")
+      )
+    end
   end
 
   describe ".run!" do
@@ -41,6 +52,13 @@ RSpec.describe SyncBackfill::Baseline do
       row = OutboxEntry.find_by(record_kind: "item")
       aggregate_failures do
         expect(row).to have_attributes(service_type: "asana", service_instance: "asana", external_id: "asana-1")
+        # #222 the required observation timestamp is when the deployment last
+        # observed the item — never the backfill run time: the outbox column
+        # and the published payload field both carry the observation, while
+        # only provenance.backfilled_at records the run that seeded the row.
+        expect(row.observed_at).to eq(observed_at)
+        expect(row.payload.fetch("observed_at")).to eq("2026-09-15T09:30:00.000000Z")
+        expect(row.payload.fetch("observed_at")).not_to eq(row.payload.dig("provenance", "backfilled_at"))
         expect(row.payload.fetch("item_key")).to eq(item.item_key)
         expect(row.payload.fetch("provenance")).to include(
           "detected_by" => "backfill", "backfilled_at" => "2026-10-01T12:00:00.000000Z"
