@@ -473,6 +473,25 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     ).to_stdout
   end
 
+  # The preview counts and the real backfill must agree: an item the preview
+  # reports as skipped is never published, so the dry run never promises a
+  # baseline the backfill then withholds (or the reverse).
+  it "publishes only the items the preview reports as backfillable" do
+    item_class = source_item_class("BackfillPreviewParityItem", "OmniFocus")
+    existing_item(item_class, external_id: "of-preview-fresh", service_name: "Omnifocus")
+    baselined = existing_item(item_class, external_id: "of-preview-baselined", service_name: "Omnifocus")
+    baselined.update_column(:last_snapshot, { "version" => 1, "title" => "Live baseline" })
+
+    expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
+      "Backfill dry run: items: omnifocus=1; mappings: none; skipped: omnifocus=1\n"
+    ).to_stdout
+
+    task.reenable
+    task.invoke
+
+    expect(OutboxEntry.where(record_kind: "item").pluck(:external_id)).to eq(["of-preview-fresh"])
+  end
+
   it "runs only the dry-run report for `rake task_bridge:backfill_sync_provenance -- --pretend`" do
     confirmed = SyncCollection.create!(
       title: "Confirmed", mapping_method: "source_sync_id", mapping_confidence: "high"

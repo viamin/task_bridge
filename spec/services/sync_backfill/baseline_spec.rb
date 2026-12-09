@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+RSpec.describe SyncBackfill::Baseline do
+  let(:backfilled_at) { Time.zone.parse("2026-10-01T12:00:00Z") }
+  let(:item_class) do
+    stub_const("SyncBackfillBaselineSpecItem", Class.new(Base::SyncItem) do
+      def self.attribute_map
+        {}
+      end
+
+      def provider
+        "Asana"
+      end
+
+      def external_data
+        {}
+      end
+    end)
+  end
+
+  before { item_class }
+
+  def existing_item(external_id:, service_name: "Asana")
+    item_class.create!(
+      source_service_name: service_name,
+      title: "Existing #{external_id}",
+      external_id:,
+      notes: "Existing notes",
+      last_modified: Time.zone.parse("2026-09-01T10:00:00Z")
+    )
+  end
+
+  describe ".run!" do
+    it "seeds a baseline snapshot and publishes it for an item that has none" do
+      item = existing_item(external_id: "asana-1")
+
+      described_class.run!(backfilled_at:)
+
+      row = OutboxEntry.find_by(record_kind: "item")
+      aggregate_failures do
+        expect(row).to have_attributes(service_type: "asana", service_instance: "asana", external_id: "asana-1")
+        expect(row.payload.fetch("item_key")).to eq(item.item_key)
+        expect(row.payload.fetch("provenance")).to include(
+          "detected_by" => "backfill", "backfilled_at" => "2026-10-01T12:00:00.000000Z"
+        )
+        expect(item.reload.last_snapshot).to include("version" => 1, "entity_type" => "task")
+      end
+    end
+
+    # #222 baselines must correlate with every live row the publication flow
+    # publishes for the same item, so the backfill never mints a backfill-only
+    # identity: it publishes exactly what the live path resolves to.
+    it "publishes the identity and item_key the live publication flow uses" do
+      item = existing_item(external_id: "asana-1", service_name: "Asana:work")
+
+      described_class.run!(backfilled_at:)
+      baseline = OutboxEntry.find_by(record_kind: "item")
+      Outbox::ObservationEmitter.emit_for_item(item.reload, previous_snapshot: nil)
+      observation = OutboxEntry.find_by(record_kind: "observation")
+
+      aggregate_failures do
+        expect(baseline).to have_attributes(
+          service_type: observation.service_type,
+          service_instance: observation.service_instance,
+          external_id: observation.external_id
+        )
+        expect(baseline.payload.fetch("item_key")).to eq(observation.payload.fetch("item_key"))
+        expect(baseline.payload.fetch("source")).to eq(observation.payload.fetch("source"))
+        expect(baseline.payload.fetch("item_key")).to eq(item.item_key)
+      end
+    end
+
+    # Rerun safety (#222): an item that already carries a baseline snapshot —
+    # seeded by an earlier backfill run or stored by a live sync once
+    # publication is enabled — must not be published again. A fresh row would
+    # mint a new idempotency key and replace richer live-published state with
+    # the backfill's payload-blank baseline.
+    it "skips an item that already carries a baseline snapshot" do
+      item = existing_item(external_id: "asana-baselined")
+      live_baseline = { "version" => 1, "title" => "Refreshed by the live sync" }
+      item.update_column(:last_snapshot, live_baseline)
+
+      described_class.run!(backfilled_at:)
+
+      expect(OutboxEntry.where(record_kind: "item")).to be_empty
+      expect(item.reload.last_snapshot).to eq(live_baseline)
+    end
+
+    it "publishes no baseline for an item without an external ID" do
+      existing_item(external_id: "asana-1")
+      unidentified = item_class.create!(title: "Unidentified", notes: "Existing notes")
+
+      described_class.run!(backfilled_at:)
+
+      expect(OutboxEntry.where(record_kind: "item").pluck(:external_id)).to eq(["asana-1"])
+      expect(unidentified.reload.last_snapshot).to be_nil
+    end
+
+    it "publishes no second baseline when the backfill is rerun" do
+      item = existing_item(external_id: "asana-1")
+
+      described_class.run!(backfilled_at:)
+      described_class.run!(backfilled_at: backfilled_at + 1.day)
+
+      rows = OutboxEntry.where(record_kind: "item")
+      aggregate_failures do
+        expect(rows.count).to eq(1)
+        expect(rows.pick(:service_instance)).to eq("asana")
+        expect(rows.pick(:payload)["item_key"]).to eq(item.item_key)
+      end
+    end
+  end
+end

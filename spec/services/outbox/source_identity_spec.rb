@@ -35,6 +35,20 @@ RSpec.describe Outbox::SourceIdentity do
       expect(described_class.for_backfill(item)).to include(service_type: "asana", service_instance: "asana")
     end
 
+    it "does not qualify an unqualified service instance" do
+      item = asana_item("Asana")
+
+      expect(described_class.for_backfill(item).fetch(:service_instance)).to eq("asana")
+      expect(described_class.for_backfill(item).fetch(:service_instance)).not_to include("default")
+    end
+
+    it "publishes the item key the live path already uses" do
+      item = asana_item("Asana")
+
+      expect(described_class.item_key(described_class.for_backfill(item)))
+        .to eq(described_class.item_key(described_class.for(item)))
+    end
+
     it "keeps an instance the item already carries" do
       item = asana_item("Asana:work")
 
