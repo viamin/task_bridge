@@ -120,6 +120,14 @@ and idempotency keys, `service_instance` is opaque: consumers must not
 parse it by splitting on `:` because segments may themselves contain
 colons.
 
+`item_key` is published under the same canonical spelling: it carries the
+canonical service identifier — the `source.service_type` plus the
+underscored instance qualifier when the service has one — and the
+external ID. A row stored with a legacy spelling of its service name
+(`OmniFocus`, `GitHub`) therefore publishes the key a canonically spelled
+row publishes, so TaskBridge Web correlates the two instead of treating
+them as unrelated items.
+
 ## Observation emission (#219)
 
 Sync flows emit normalized observation and mapping rows into the local

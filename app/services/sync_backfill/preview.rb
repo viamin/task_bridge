@@ -21,10 +21,17 @@ module SyncBackfill
 
     def item_counts
       Base::SyncItem.find_each.with_object(items: Hash.new(0), skipped: Hash.new(0)) do |item, counts|
-        bucket = item.external_id.present? ? :items : :skipped
+        bucket = backfillable?(item) ? :items : :skipped
         service_type = Outbox::SourceIdentity.for(item).fetch(:service_type)
         counts.fetch(bucket)[service_type] += 1
       end
+    end
+
+    # Mirrors Baseline's eligibility rule so the dry run never promises a
+    # baseline the backfill then withholds: an item without an external ID,
+    # or one that already carries a baseline snapshot, is never published.
+    def backfillable?(item)
+      item.external_id.present? && item.last_snapshot.blank?
     end
 
     # Counts eligible members per collection at the confidence a real run

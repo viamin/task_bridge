@@ -682,6 +682,7 @@ Rules:
   - deletion tombstones only where deletion can be stated confidently.
 - Backfill may use the same HTTP contract or file/stdout export piped into TaskBridge Web import jobs.
 - Backfill records must still carry deterministic idempotency keys so reruns are safe.
+- Backfill publishes every record under the same source identity and `item_key` the live publication path uses, so TaskBridge Web correlates a backfilled baseline with the live rows that follow it instead of presenting every task as brand new.
 - Backfill publishes `sync_collection` membership rows only for memberships TaskBridge holds at `confirmed` or `inferred` confidence. Mappings held at `tentative` confidence are withheld from the outbox so TaskBridge Web never presents an unverified pairing as fact. A withheld mapping is never published, so it cannot be reviewed Web-side; it stays identifiable locally through its collection's mapping labels (`mapping_confidence` and `mapping_method`), which is where a manual cleanup finds it.
 
 ## Open Questions

@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 module SyncBackfill
+  # Records the explicit source provenance a deployment already holds but
+  # never stored: when each item was first and last observed, which service
+  # and instance it came from, and how a sync collection's memberships were
+  # established (#222).
   class SourceProvenance
     def self.run!
       new.run!

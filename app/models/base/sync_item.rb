@@ -128,7 +128,7 @@ module Base
     def refresh_from_external!(only_modified_dates: false)
       previous_snapshot = read_attribute(:last_snapshot)
       read_original(only_modified_dates:)
-      return self if options[:pretend]
+      return self if pretend?
 
       # Always record the observation (not just when attributes changed) so
       # last_observed_at reflects every fetch, not just ones that produced a
@@ -199,6 +199,10 @@ module Base
       @service_name = Base::Service.normalized_service_name(options[:service_name]) if options&.[](:service_name).present?
     end
 
+    def pretend?
+      options[:pretend] == true || options["pretend"] == true
+    end
+
     def service_key
       Base::Service.service_identifier_for(service_name)
     end
@@ -206,8 +210,17 @@ module Base
     # An opaque, deterministic identifier for this item that is stable across
     # syncs. Consumers must not parse it by splitting on `:` (the service key
     # or external ID may themselves contain colons).
+    #
+    # Published under the canonical service spelling (the same one
+    # `Outbox::SourceIdentity` publishes), so a row stored with a legacy
+    # spelling of its service name publishes the item key TaskBridge Web
+    # already correlates it by.
     def item_key
-      [service_key, external_id].compact.join(":")
+      [published_service_key, external_id].compact.join(":")
+    end
+
+    def published_service_key
+      Outbox::SourceIdentity.canonical_service_identifier(service_name)
     end
 
     # A versioned, source-agnostic snapshot of this item's current state,

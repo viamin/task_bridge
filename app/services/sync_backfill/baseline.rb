@@ -6,7 +6,8 @@ module SyncBackfill
   # existing sync item (never synthetic observations or sync runs) plus a
   # `mapping` row per member of an established collection. Baselines are
   # idempotent: rows keep their deterministic idempotency keys across reruns,
-  # and a stored last_snapshot is only seeded when blank so a concurrent sync
+  # an item that already carries a baseline snapshot is skipped entirely, and
+  # a stored last_snapshot is only seeded when blank so a concurrent sync
   # run's baseline is never overwritten.
   class Baseline
     ELIGIBLE_MAPPING_CONFIDENCES = %w[high medium].freeze
@@ -30,10 +31,20 @@ module SyncBackfill
 
     def backfill_items
       Base::SyncItem.find_each do |item|
-        next if item.external_id.blank?
+        next unless backfillable?(item)
 
         enqueue_item(item)
       end
+    end
+
+    # An item without an external ID has nothing to publish, and an item
+    # that already carries a baseline snapshot — seeded by an earlier backfill
+    # run or stored by a live sync once publication is enabled — must not be
+    # published again: the item key embeds the observation time, so a second
+    # row would carry a fresh key and replace richer live-published state with
+    # the backfill's payload-blank baseline.
+    def backfillable?(item)
+      item.external_id.present? && item.last_snapshot.blank?
     end
 
     def enqueue_item(item)
@@ -52,7 +63,7 @@ module SyncBackfill
       entry = Outbox::IsolatedWrite.call("baseline snapshot for #{item.item_key}") do
         OutboxEntry.enqueue(
           record_kind: :item,
-          payload: item_payload(snapshot, identity, observed_at),
+          payload: item_payload(item, snapshot, identity, observed_at),
           service_type: identity.fetch(:service_type),
           service_instance: identity.fetch(:service_instance),
           external_id: identity.fetch(:external_id),
@@ -64,10 +75,10 @@ module SyncBackfill
       seed_snapshot_baseline(item, snapshot) if entry
     end
 
-    def item_payload(snapshot, identity, observed_at)
+    def item_payload(item, snapshot, identity, observed_at)
       snapshot.merge(
         contract_version: OutboxEntry::PAYLOAD_VERSION,
-        item_key: Outbox::SourceIdentity.item_key(identity),
+        item_key: item.item_key,
         source: identity,
         observed_at: timestamp(observed_at),
         provenance: {
