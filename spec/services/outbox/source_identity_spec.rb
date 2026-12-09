@@ -42,11 +42,14 @@ RSpec.describe Outbox::SourceIdentity do
       expect(described_class.for_backfill(item).fetch(:service_instance)).not_to include("default")
     end
 
+    # The live publication path publishes `member.item_key` (Base::SyncItem),
+    # so the backfilled key is pinned against that derivation rather than
+    # against another helper-derived value: an instance-qualified item makes
+    # the two derivations differ if the backfill ever invents its own.
     it "publishes the item key the live path already uses" do
-      item = asana_item("Asana")
+      item = asana_item("Asana:work")
 
-      expect(described_class.item_key(described_class.for_backfill(item)))
-        .to eq(described_class.item_key(described_class.for(item)))
+      expect(described_class.item_key(described_class.for_backfill(item))).to eq(item.item_key)
     end
 
     it "keeps an instance the item already carries" do

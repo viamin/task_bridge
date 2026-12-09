@@ -304,7 +304,7 @@ Rules:
 - TaskBridge must keep the canonical record payload immutable across retries. The only fields allowed to vary between retries are transport metadata such as batch headers, `batch.batch_id`, `batch.sent_at`, and record-level `published_at`.
 - Duplicate-key comparisons must be based on the canonical row payload after removing transport-only fields. JSON object key order must not affect equivalence.
 - Different facts about the same item must use different keys.
-- Mapping keys carry two identity segments — the collection scope (`sync_collection:<id>`) with the membership kind, followed by the member's `service_instance` and `external_id` — and end with the mapping's `observed_at` timestamp or a sequence. Successive facts about the same membership (for example `mapping_confidence` moving from `tentative` to `confirmed`) must therefore use distinct keys instead of conflicting with the originally accepted row.
+- Mapping keys carry two identity segments — the collection scope (`sync_collection:<id>`) with the membership kind, followed by the member's `service_instance` and `external_id` — and end with the mapping's `observed_at` timestamp or a sequence. Successive facts about the same membership (for example `mapping_confidence` moving from `inferred` to `confirmed`) must therefore use distinct keys instead of conflicting with the originally accepted row.
 - Sync-run keys use the run scope in place of item identity: `tb:v1:sync_run:<service_instance>:<sync_run_id>`.
 - Batch IDs are transport identifiers only and do not replace record-level idempotency keys.
 - If the same `idempotency_key` is submitted again with different non-transport field values, TaskBridge Web must reject that row as a non-retryable conflict.
@@ -416,7 +416,7 @@ Required fields:
     "external_id": "issue-42"
   },
   "membership_role": "member",
-  "mapping_confidence": "tentative",
+  "mapping_confidence": "inferred",
   "mapping_source": "title_match",
   "provenance": {
     "matched_fields": ["title"],
@@ -682,7 +682,7 @@ Rules:
   - deletion tombstones only where deletion can be stated confidently.
 - Backfill may use the same HTTP contract or file/stdout export piped into TaskBridge Web import jobs.
 - Backfill records must still carry deterministic idempotency keys so reruns are safe.
-- Backfill publishes `sync_collection` membership rows only for memberships TaskBridge holds at `confirmed` or `inferred` confidence. Mappings held at `tentative` confidence are withheld from the outbox so TaskBridge Web never presents an unverified pairing as fact; they can still be cleaned up manually or reviewed Web-side.
+- Backfill publishes `sync_collection` membership rows only for memberships TaskBridge holds at `confirmed` or `inferred` confidence. Mappings held at `tentative` confidence are withheld from the outbox so TaskBridge Web never presents an unverified pairing as fact. A withheld mapping is never published, so it cannot be reviewed Web-side; it stays identifiable locally through its collection's mapping labels (`mapping_confidence` and `mapping_method`), which is where a manual cleanup finds it.
 
 ## Open Questions
 

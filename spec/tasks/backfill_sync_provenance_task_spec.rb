@@ -383,6 +383,13 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     expect(mappings.pluck(:external_id)).to contain_exactly("confirmed-1", "inferred-1")
     expect(mappings.map { |entry| entry.payload.fetch("mapping_confidence") }).to contain_exactly("confirmed", "inferred")
     expect(mappings).to all(have_attributes(event_type: nil))
+    # A withheld membership is never published, so TaskBridge Web cannot
+    # review it. It stays identifiable locally through its collection's
+    # mapping labels, which is where a manual cleanup finds it.
+    aggregate_failures do
+      expect(tentative.reload.mapping_confidence).to eq("low")
+      expect(tentative.mapping_method).to eq("title_fallback")
+    end
   end
 
   it "reports the same inferred memberships the backfill publishes for an unlabeled collection" do

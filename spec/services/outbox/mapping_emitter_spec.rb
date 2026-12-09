@@ -106,6 +106,18 @@ RSpec.describe Outbox::MappingEmitter do
       end
     end
 
+    # The live publication path publishes the contract's vocabulary, not the
+    # internal one: a title-derived membership is held internally at `medium`
+    # confidence and published as `inferred`.
+    it "publishes a title-derived membership as an inferred mapping" do
+      collection.update!(mapping_method: "title_fallback", mapping_confidence: "medium")
+
+      described_class.emit_for_members(collection, members: [member], observed_at:)
+
+      expect(OutboxEntry.find_by(record_kind: "mapping").payload.values_at("mapping_confidence", "mapping_source"))
+        .to eq(%w[inferred title_match])
+    end
+
     it "skips members that are not persisted sync items" do
       transient = member_class.new(external_id: "issue-43")
 
