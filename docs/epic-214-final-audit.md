@@ -31,7 +31,7 @@ Full suite at audit time: 770 examples, 0 failures, 0 pending, with
 | Source metadata gaps | Per-adapter extraction (priority, estimates, sections, sub-items, URLs, reading metadata) | per-adapter model specs | `docs/source-capability-matrix.md` (per-source details) |
 | GitHub activity | `Github::ActivityEmitter` (timeline facts, stable event-ID keys, decoupled activity cursor) | `spec/services/github/activity_emitter_spec.rb`, sync task cursor specs | capability matrix § GitHub |
 | Calendar context | `GoogleCalendar::Service`, read-only, busy-only by default, explicit opt-in for event details, never titles/attendees/descriptions by default | `spec/services/google_calendar/service_spec.rb` | capability matrix § Google Calendar, RDR § Security and Privacy Constraints |
-| Backfills | `SyncBackfill::SourceProvenance` + `task_bridge:backfill_sync_provenance`; baseline `snapshot_seen` observations occur naturally on first observation after deployment | `spec/tasks/backfill_sync_provenance_task_spec.rb` | RDR § Migration and Backfill Implications |
+| Backfills | `SyncBackfill::SourceProvenance` (explicit source and mapping provenance), `SyncBackfill::Baseline` (one current-state `item` snapshot per existing item plus the eligible `mapping` rows), `SyncBackfill::Preview` (read-only `--pretend` report), all driven by `task_bridge:backfill_sync_provenance` | `spec/tasks/backfill_sync_provenance_task_spec.rb`, `spec/services/sync_backfill/{baseline,preview}_spec.rb` | RDR § Migration and Backfill Implications; `docs/taskbridge-web-backfill.md` |
 | Tests / observability / privacy / docs | Isolated write wrapper everywhere, outbox never fails sync, `--pretend` enqueues nothing, retention-pruned outbox | throughout the suites above | RDR § Security and Privacy Constraints |
 
 ## Sync-run summary producer
@@ -83,11 +83,15 @@ fully met on this branch.
 
 ## RDR open question status
 
-The low-confidence mapping backfill policy (RDR § Open Questions) remains
-open. The shipped backfill (`SyncBackfill::SourceProvenance`) only
-backfills local provenance metadata and publishes nothing, which keeps
-the safer default the RDR prescribes until product guidance lands: no
-`tentative` mappings are published by any backfill path.
+The low-confidence mapping backfill policy (RDR § Open Questions) is
+resolved (#222, 2026-10-20). The shipped backfill
+(`task_bridge:backfill_sync_provenance`) publishes `sync_collection`
+membership rows for memberships TaskBridge holds at `confirmed` or
+`inferred` confidence and withholds the `tentative` ones, so a backfill
+never presents an unverified pairing as fact. A withheld membership is
+never published and therefore cannot be reviewed Web-side; it stays
+identifiable locally through its collection's `mapping_confidence` and
+`mapping_method` labels, which is where a manual cleanup finds it.
 
 ## Acceptance criteria
 

@@ -12,6 +12,18 @@ module SyncBackfill
   class Baseline
     ELIGIBLE_MAPPING_CONFIDENCES = %w[high medium].freeze
 
+    # Whether the backfill publishes a baseline snapshot for this item. An
+    # item without an external ID has nothing to publish, and an item that
+    # already carries a baseline snapshot — seeded by an earlier backfill run
+    # or stored by a live sync once publication is enabled — must not be
+    # published again: the item key embeds the observation time, so a second
+    # row would carry a fresh key and replace richer live-published state with
+    # the backfill's payload-blank baseline. The preview reads this same rule,
+    # so the dry run never promises a baseline the backfill then withholds.
+    def self.backfillable?(item)
+      item.external_id.present? && item.last_snapshot.blank?
+    end
+
     def self.run!(backfilled_at: Time.current)
       new(backfilled_at:).run!
     end
@@ -31,20 +43,10 @@ module SyncBackfill
 
     def backfill_items
       Base::SyncItem.find_each do |item|
-        next unless backfillable?(item)
+        next unless self.class.backfillable?(item)
 
         enqueue_item(item)
       end
-    end
-
-    # An item without an external ID has nothing to publish, and an item
-    # that already carries a baseline snapshot — seeded by an earlier backfill
-    # run or stored by a live sync once publication is enabled — must not be
-    # published again: the item key embeds the observation time, so a second
-    # row would carry a fresh key and replace richer live-published state with
-    # the backfill's payload-blank baseline.
-    def backfillable?(item)
-      item.external_id.present? && item.last_snapshot.blank?
     end
 
     def enqueue_item(item)
