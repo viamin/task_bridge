@@ -183,13 +183,39 @@ RSpec.describe "Omnifocus::Task" do
       let(:tags) { ["Today", "Next Week"] }
       let(:defer_initial_read) { true }
 
-      it "reports the conflict and syncs without derived dates" do
-        expect(Rails.logger).to receive(:warn).with(a_string_including("OmniFocus date-tag conflict"))
-
-        task.read_original
+      it "warns about the conflict and discards the tag-derived dates" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
 
         expect(task.start_date).to be_nil
         expect(task.due_date).to be_nil
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with conflicting date tags and an explicit defer date" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:defer_date) { Time.zone.parse("2026-04-09 09:00:00") }
+      let(:defer_initial_read) { true }
+
+      it "keeps the explicit defer date and discards the tag-derived due date" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to eq(defer_date)
+        expect(task.due_date).to be_nil
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with conflicting date tags and an explicit due date" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:due_date) { Time.zone.parse("2026-04-09 17:00:00") }
+      let(:defer_initial_read) { true }
+
+      it "keeps the explicit due date and discards the tag-derived defer date" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to be_nil
+        expect(task.due_date).to eq(due_date)
         expect(task.tags).to eq(tags)
       end
     end
