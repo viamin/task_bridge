@@ -130,6 +130,31 @@ RSpec.describe "Omnifocus::Task" do
       include_examples "a calendar range", -> { Time.zone.parse("2027-01-01 00:00:00") }, -> { Time.zone.parse("2027-01-31").end_of_day }
     end
 
+    # Tags documented by the scheduling article behind #107 but excluded from
+    # the supported vocabulary by the owner decisions recorded on that issue.
+    # They must never produce a scheduling window.
+    ["This Weekend", "This Quarter", "Next Quarter", "This Year", "Next Year", "Someday"].each do |tag|
+      context "with the #{tag.inspect} tag outside the supported vocabulary" do
+        let(:tags) { [tag] }
+
+        it "derives no scheduling window and retains the tag" do
+          expect(task.start_date).to be_nil
+          expect(task.due_date).to be_nil
+          expect(task.tags).to eq(tags)
+        end
+      end
+    end
+
+    context "with a supported date tag and the unsupported This Weekend tag" do
+      let(:tags) { ["Next Week", "This Weekend"] }
+
+      it "applies only the supported tag range" do
+        expect(task.start_date).to eq(Time.zone.parse("2026-04-13 00:00:00"))
+        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day)
+        expect(task.tags).to eq(tags)
+      end
+    end
+
     context "with compatible date tags" do
       let(:tags) { ["Next Week", "This Month"] }
 
