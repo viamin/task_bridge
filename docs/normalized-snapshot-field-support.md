@@ -111,22 +111,33 @@ class-name spellings, so values include `asana`, `google_tasks`, `omnifocus`,
 `source.service_instance` is **always** populated — including for a
 freshly constructed item that has not gone through
 `capture_source_identity` — so consumers must not code for a nilable
-value. `Outbox::SourceIdentity` embeds the `service_type` followed by the
-captured instance segment when one exists (`asana:work`,
-`omnifocus:default`), and yields the bare `service_type` (`asana`)
-otherwise; the per-instance component therefore belongs only in
-`source.service_instance`, never in `source.service_type`. Like `item_key`
-and idempotency keys, `service_instance` is opaque: consumers must not
-parse it by splitting on `:` because segments may themselves contain
-colons.
+value. `Outbox::SourceIdentity` embeds the canonical `service_type`
+followed by the captured instance segment when one exists (`asana:work`),
+and the permanent `<service_type>:default` instance otherwise
+(`asana:default`, `omnifocus:default` — the minimum shape RDR #215 shows),
+never the bare `service_type`. That default is the verified owner decision
+on #222 (comments 7334970352/7334982554): a bare service name cannot
+distinguish two unnamed deployments of the same provider, so an unnamed
+service publishes the same permanent `<service_type>:default` instance in
+every path that publishes identity — live items, observations, mappings,
+sync-run summaries, deletion tombstones, and the baseline backfill — and
+those keys stay stable across runs. The per-instance component therefore
+belongs only in `source.service_instance`, never in
+`source.service_type`. Like `item_key` and idempotency keys,
+`service_instance` is opaque: consumers must not parse it by splitting on
+`:` because segments may themselves contain colons.
 
 `item_key` is published under the same canonical spelling: it carries the
 canonical service identifier — the `source.service_type` plus the
 underscored instance qualifier when the service has one — and the
-external ID. A row stored with a legacy spelling of its service name
-(`OmniFocus`, `GitHub`) therefore publishes the key a canonically spelled
-row publishes, so TaskBridge Web correlates the two instead of treating
-them as unrelated items.
+external ID. An unnamed service has no instance qualifier, so its item key
+stays `asana:<external_id>`: the default instance qualifies
+`source.service_instance` (and the idempotency keys that embed it) but
+never forks the item key, keeping live and backfill keys identical. A row
+stored with a legacy spelling of its service name (`OmniFocus`, `GitHub`)
+therefore publishes the key a canonically spelled row publishes, so
+TaskBridge Web correlates the two instead of treating them as unrelated
+items.
 
 ## Observation emission (#219)
 
@@ -148,16 +159,25 @@ outbox rows or advance the diff baseline.
   `project`, `sub_item_count`, and the observed `metadata` entries) are blank
   in it. The first sync after a backfill therefore reports each of them once
   as a real transition; that is how those values first reach TaskBridge Web,
-  and the backfill must not invent them.
+  and the backfill must not invent them. Because every contract-permitted
+  metadata key is diffed (see **Source observations**), that delivery covers
+  the full documented per-adapter metadata set, and the live rows keep their
+  own observation time and `sync_compare` provenance so the consumer can
+  distinguish them from the backfill's snapshot-only baseline.
 - **Source observations** (`Outbox::ObservationEmitter`, hooked into
   `Base::SyncItem#refresh_from_external!`): a first observation emits
   `snapshot_seen` (with the full snapshot embedded); later refreshes emit
   one `source_changed` row per field transition via `Outbox::SnapshotDiff`.
-  The diffed fields are `SnapshotDiff::OBSERVED_FIELDS` plus the
-  containment metadata keys (`metadata.folder`, `metadata.list`,
-  `metadata.list_id`, `metadata.section`). Volatile, derived, identity, and
-  provenance-only fields are excluded, so re-observation without a real
-  change emits nothing.
+  The diffed fields are `SnapshotDiff::OBSERVED_FIELDS` plus **every
+  contract-permitted metadata key the adapter's `normalized_metadata`
+  supplies** (`metadata.section`, `metadata.section_gid`,
+  `metadata.project_gid`, `metadata.progress`, …) — not only the
+  containment keys. That is the verified owner decision on #222 (comments
+  7334970352/7334982554): the values an adapter reads from its payload
+  must reach TaskBridge Web through the first live observation after a
+  backfill, so no documented metadata key may be silently undiffed.
+  Volatile, derived, identity, and provenance-only fields are excluded, so
+  re-observation without a real change emits nothing.
 - **Created representations** (`Base::Service#persist_created_sync_data_for`):
   a cross-service representation created by sync emits its `snapshot_seen`
   row with `provenance.detected_by: created_by_sync` unless its own refresh

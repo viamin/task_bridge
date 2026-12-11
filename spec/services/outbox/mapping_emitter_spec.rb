@@ -170,6 +170,9 @@ RSpec.describe Outbox::MappingEmitter do
       backfill_rows = OutboxEntry.where(record_kind: "mapping").index_by(&:external_id)
       expect(backfill_rows.keys).to contain_exactly("issue-77", "issue-42")
       expect(backfill_rows.fetch("issue-77").payload.dig("member", "item_key")).to eq("github:issue-77")
+      # An unnamed member publishes the permanent `<service_type>:default`
+      # instance (#222 owner decision) in both the live and backfill paths.
+      expect(backfill_rows.fetch("issue-77").payload.dig("member", "service_instance")).to eq("github:default")
       aggregate_failures do
         backfill_rows.each do |external_id, backfill_row|
           live_row = live_rows.fetch(external_id)

@@ -54,7 +54,7 @@ RSpec.describe SyncBackfill::Preview do
       other_item_class.create!(title: "Existing of-1", external_id: "of-1", notes: "Existing notes")
 
       expect { described_class.run! }.to output(
-        "Backfill dry run: items: asana=1, omnifocus=1; mappings: none; skipped: none\n"
+        "Backfill dry run: items: asana=1, omnifocus=1; mappings: none; withheld: none; skipped: none\n"
       ).to_stdout
     end
 
@@ -63,7 +63,7 @@ RSpec.describe SyncBackfill::Preview do
       item_class.create!(title: "Unidentified", notes: "Existing notes")
 
       expect { described_class.run! }.to output(
-        "Backfill dry run: items: asana=1; mappings: none; skipped: asana=1\n"
+        "Backfill dry run: items: asana=1; mappings: none; withheld: none; skipped: asana=1\n"
       ).to_stdout
     end
 
@@ -75,7 +75,7 @@ RSpec.describe SyncBackfill::Preview do
       baselined.update_column(:last_snapshot, { "version" => 1, "title" => "Live baseline" })
 
       expect { described_class.run! }.to output(
-        "Backfill dry run: items: none; mappings: none; skipped: asana=1\n"
+        "Backfill dry run: items: none; mappings: none; withheld: none; skipped: asana=1\n"
       ).to_stdout
     end
 
@@ -85,9 +85,69 @@ RSpec.describe SyncBackfill::Preview do
       baselined.update_column(:last_snapshot, { "version" => 1, "title" => "Live baseline" })
 
       expect { described_class.run! }.to output(
-        "Backfill dry run: items: asana=1; mappings: none; skipped: asana=1\n"
+        "Backfill dry run: items: asana=1; mappings: none; withheld: none; skipped: asana=1\n"
       ).to_stdout
       expect(backfillable.reload.last_snapshot).to be_nil
+    end
+
+    def member_in(collection, external_id:)
+      item_class.create!(
+        title: "Member #{external_id}",
+        external_id:,
+        notes: "Existing notes",
+        sync_collection: collection
+      )
+    end
+
+    # Verified owner decision on #222 (comments 7334970352/7334982554):
+    # low-confidence (tentative) memberships are withheld from publication,
+    # but the dry-run summary must identify them with counts by confidence so
+    # the operator can see what the backfill will omit before running it.
+    it "identifies withheld low-confidence memberships with counts by confidence" do
+      tentative = SyncCollection.create!(title: "Tentative", mapping_method: "title_fallback", mapping_confidence: "low")
+      member_in(tentative, external_id: "asana-1")
+      member_in(tentative, external_id: "asana-2")
+
+      expect { described_class.run! }.to output(
+        "Backfill dry run: items: asana=2; mappings: none; withheld: tentative=2; skipped: none\n"
+      ).to_stdout
+    end
+
+    it "reports eligible and withheld mappings together with counts by confidence" do
+      confirmed = SyncCollection.create!(title: "Confirmed", mapping_method: "source_sync_id", mapping_confidence: "high")
+      tentative = SyncCollection.create!(title: "Tentative", mapping_method: "title_fallback", mapping_confidence: "low")
+      member_in(confirmed, external_id: "asana-1")
+      member_in(tentative, external_id: "asana-2")
+
+      expect { described_class.run! }.to output(
+        "Backfill dry run: items: asana=2; mappings: confirmed=1; withheld: tentative=1; skipped: none\n"
+      ).to_stdout
+    end
+
+    # A collection whose confidence the provenance backfill is about to infer
+    # as `low` (one member, no stored label) is withheld too, and the preview
+    # must report it exactly as the backfill will treat it.
+    it "reports a collection inferred to low confidence as withheld" do
+      unlabeled = SyncCollection.create!(title: "Unlabeled")
+      member_in(unlabeled, external_id: "asana-1")
+
+      expect { described_class.run! }.to output(
+        "Backfill dry run: items: asana=1; mappings: none; withheld: tentative=1; skipped: none\n"
+      ).to_stdout
+    end
+
+    # Withholding is a confidence decision about publishable members, so the
+    # withheld counts mirror the eligible counts' member rule: a member
+    # without an external ID is not publishable at any confidence and is
+    # never counted as withheld.
+    it "does not count an unidentified member as withheld" do
+      tentative = SyncCollection.create!(title: "Tentative", mapping_method: "title_fallback", mapping_confidence: "low")
+      member_in(tentative, external_id: "asana-1")
+      item_class.create!(title: "Unidentified member", notes: "Existing notes", sync_collection: tentative)
+
+      expect { described_class.run! }.to output(
+        "Backfill dry run: items: asana=1; mappings: none; withheld: tentative=1; skipped: asana=1\n"
+      ).to_stdout
     end
   end
 end

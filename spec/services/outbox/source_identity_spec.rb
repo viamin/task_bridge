@@ -32,14 +32,35 @@ RSpec.describe Outbox::SourceIdentity do
       item = asana_item("Asana")
 
       expect(described_class.for_backfill(item)).to eq(described_class.for(item))
-      expect(described_class.for_backfill(item)).to include(service_type: "asana", service_instance: "asana")
+      expect(described_class.for_backfill(item)).to include(service_type: "asana", service_instance: "asana:default")
     end
 
-    it "does not qualify an unqualified service instance" do
+    # Verified owner decision on #222 (comments 7334970352/7334982554): a
+    # service configured without an instance name publishes the permanent
+    # `<service_type>:default` instance — the minimum shape RDR #215 shows
+    # (`omnifocus:default`) — never the bare service name, which cannot
+    # distinguish two unnamed deployments of the same provider. The prior
+    # contract pinned the bare name; it is reversed here.
+    it "qualifies an unnamed service with its permanent default instance" do
+      item = asana_item("Asana")
+      github_item = github_class.create!(title: "Buy milk", external_id: "issue-77", source_service_name: "Github")
+
+      aggregate_failures do
+        expect(described_class.for_backfill(item).fetch(:service_instance)).to eq("asana:default")
+        expect(described_class.for_backfill(item).fetch(:service_instance)).to include("default")
+        expect(described_class.for_backfill(github_item).fetch(:service_instance)).to eq("github:default")
+      end
+    end
+
+    # Stable keys (#222 owner decision): the default instance qualifies the
+    # published identity but must not fork the item key — the identity-based
+    # derivation and the live path's `Base::SyncItem#item_key` must keep
+    # agreeing for an unnamed service, exactly as they already do for an
+    # instance-qualified one.
+    it "resolves the item key the live path publishes for an unnamed service" do
       item = asana_item("Asana")
 
-      expect(described_class.for_backfill(item).fetch(:service_instance)).to eq("asana")
-      expect(described_class.for_backfill(item).fetch(:service_instance)).not_to include("default")
+      expect(described_class.item_key(described_class.for_backfill(item))).to eq(item.item_key)
     end
 
     # The live publication path publishes `member.item_key` (Base::SyncItem),

@@ -103,6 +103,28 @@ RSpec.describe Outbox::SnapshotDiff do
       .to eq({ "field" => "metadata.section", "from" => "Today", "to" => "Upcoming" })
   end
 
+  # Verified owner decision on #222 (comments 7334970352/7334982554):
+  # contract-permitted adapter metadata — every key an adapter's
+  # `normalized_metadata` supplies, such as Instapaper's `progress` or
+  # Asana's `section_gid` — is an observed field. A persisted-row backfill
+  # baseline serializes those keys blank, so the first live observation must
+  # diff them for the values to reach TaskBridge Web.
+  it "reports changes to every adapter metadata key the snapshot carries" do
+    expect(transition("metadata.progress") { |s| s.deep_merge(metadata: { "progress" => 0.9 }) })
+      .to eq({ "field" => "metadata.progress", "from" => 0.5, "to" => 0.9 })
+  end
+
+  it "reports blank-to-observed metadata keys the backfill baseline serialized blank" do
+    blank_baseline = base_snapshot.merge(metadata: {})
+
+    transitions = described_class.transitions(blank_baseline, base_snapshot)
+
+    expect(transitions).to contain_exactly(
+      { "field" => "metadata.section", "from" => nil, "to" => "Today" },
+      { "field" => "metadata.progress", "from" => nil, "to" => 0.5 }
+    )
+  end
+
   it "reports flag, priority, project, notes digest, and parent changes" do
     aggregate_failures do
       expect(transition("flagged") { |s| s.merge(flagged: true) }).to be_present
@@ -114,13 +136,16 @@ RSpec.describe Outbox::SnapshotDiff do
     end
   end
 
-  it "ignores volatile, derived, provenance-only, and unobserved metadata fields" do
+  # Volatile, derived, identity, and provenance-only fields stay excluded so
+  # re-observation without a real change emits nothing. Adapter metadata keys
+  # are NOT in that set: they carry real source facts, so they diff (see the
+  # adapter-metadata examples above).
+  it "ignores volatile, derived, and provenance-only fields" do
     new_snapshot = base_snapshot.deep_merge(
       observed_at: Time.zone.parse("2026-10-05T11:00:00Z"),
       sync_collection_id: 84,
       source_updated_at: Time.zone.parse("2026-10-05T10:59:00Z"),
-      source_created_at: Time.zone.parse("2026-09-01T09:00:00Z"),
-      metadata: { "section" => "Today", "progress" => 0.9 }
+      source_created_at: Time.zone.parse("2026-09-01T09:00:00Z")
     )
 
     expect(described_class.transitions(base_snapshot, new_snapshot)).to eq([])

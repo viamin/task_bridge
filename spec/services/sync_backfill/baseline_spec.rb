@@ -51,7 +51,12 @@ RSpec.describe SyncBackfill::Baseline do
 
       row = OutboxEntry.find_by(record_kind: "item")
       aggregate_failures do
-        expect(row).to have_attributes(service_type: "asana", service_instance: "asana", external_id: "asana-1")
+        # An unnamed service publishes the permanent `<service_type>:default`
+        # instance (#222 owner decision), the same identity the live
+        # observation path publishes.
+        expect(row).to have_attributes(
+          service_type: "asana", service_instance: "asana:default", external_id: "asana-1"
+        )
         # #222 the required observation timestamp is when the deployment last
         # observed the item — never the backfill run time: the outbox column
         # and the published payload field both carry the observation, while
@@ -125,7 +130,7 @@ RSpec.describe SyncBackfill::Baseline do
       rows = OutboxEntry.where(record_kind: "item")
       aggregate_failures do
         expect(rows.count).to eq(1)
-        expect(rows.pick(:service_instance)).to eq("asana")
+        expect(rows.pick(:service_instance)).to eq("asana:default")
         expect(rows.pick(:payload)["item_key"]).to eq(item.item_key)
       end
     end

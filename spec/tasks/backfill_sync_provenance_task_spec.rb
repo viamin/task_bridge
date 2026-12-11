@@ -215,15 +215,17 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     # observation path uses for the same item (#222): TaskBridge Web
     # correlates rows by item_key, so a backfill-only scheme would orphan
     # every baseline and re-introduce each task as brand new on first sync.
+    # Unnamed services publish the permanent `<service_type>:default`
+    # instance (#222 owner decision), in the backfill exactly as live.
     items_by_external_id = {
       "of-1" => omnifocus, "asana-1" => asana, "issue-1" => github, "google-1" => google_tasks
     }.transform_values(&:reload)
     expect(OutboxEntry.where(record_kind: "item")).to match_array(
       [
-        have_attributes(service_type: "omnifocus", service_instance: "omnifocus", external_id: omnifocus.external_id),
-        have_attributes(service_type: "asana", service_instance: "asana", external_id: asana.external_id),
-        have_attributes(service_type: "github", service_instance: "github", external_id: github.external_id),
-        have_attributes(service_type: "google_tasks", service_instance: "google_tasks", external_id: google_tasks.external_id)
+        have_attributes(service_type: "omnifocus", service_instance: "omnifocus:default", external_id: omnifocus.external_id),
+        have_attributes(service_type: "asana", service_instance: "asana:default", external_id: asana.external_id),
+        have_attributes(service_type: "github", service_instance: "github:default", external_id: github.external_id),
+        have_attributes(service_type: "google_tasks", service_instance: "google_tasks:default", external_id: google_tasks.external_id)
       ]
     )
     OutboxEntry.where(record_kind: "item").each do |row|
@@ -284,6 +286,97 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
         service_instance: observation.service_instance,
         external_id: observation.external_id
       )
+    end
+  end
+
+  # Verified owner decision on #222 (comments 7334970352/7334982554): a
+  # persisted-row baseline serialization leaves the adapter metadata fields
+  # blank (the stored row carries no provider payload), and those
+  # contract-permitted values must reach TaskBridge Web through the first
+  # real live observation of the item. The backfill itself must stay a
+  # snapshot-only operation: it invents no observations, and it never
+  # publishes note content or internal row state.
+  it "delivers adapter metadata the blank baseline omitted through the first live observation" do
+    payload = JSON.parse(Rails.root.join("spec/fixtures/asana_task.json").read)
+    item = nil
+    travel_to(Time.zone.parse("2026-09-15T09:30:00Z")) do
+      item = Asana::Task.create!(
+        options: options.merge(service_name: "Asana", sync_started_at: "2026-10-02T10:00:00.000000Z"),
+        title: "Find dog training",
+        external_id: "1203526342802924",
+        notes: "omnifocus_id: jU466dYHf2o\nprivate note body that must never be published",
+        last_modified: Time.zone.parse("2026-09-01T10:00:00Z")
+      )
+    end
+    item.update_columns(
+      source_service_name: nil,
+      source_service_instance: nil,
+      source_service_type: nil,
+      source_external_id: nil,
+      source_url: nil,
+      source_created_at: nil,
+      source_updated_at: nil,
+      first_observed_at: nil,
+      last_observed_at: nil,
+      source_metadata: nil,
+      last_snapshot: nil
+    )
+
+    travel_to(Time.zone.parse("2026-10-01T12:00:00Z")) { task.invoke }
+    task.reenable
+
+    baseline = OutboxEntry.find_by(record_kind: "item")
+    # The backfill publishes the persisted row's snapshot-only baseline: no
+    # synthetic observations, no sync runs, and blank payload-derived
+    # metadata, keyed to the row's own recorded observation time.
+    aggregate_failures do
+      expect(baseline.payload.fetch("metadata")).to eq({})
+      expect(OutboxEntry.where(record_kind: "observation")).to be_empty
+      expect(OutboxEntry.where(record_kind: "sync_run")).to be_empty
+      expect(baseline.observed_at).to eq(Time.zone.parse("2026-09-15T09:30:00Z"))
+      expect(baseline.payload.fetch("provenance")).to include("detected_by" => "backfill")
+    end
+
+    # Publication is enabled and the hourly sync observes the real provider
+    # payload for the first time.
+    item.reload
+    item.asana_task = payload
+    travel_to(Time.zone.parse("2026-10-02T10:00:00Z")) { item.refresh_from_external! }
+
+    changes = OutboxEntry.where(record_kind: "observation")
+                         .index_by { |entry| entry.payload.dig("change", "field") }
+    # Every contract-permitted metadata key the adapter supplied on the live
+    # observation must reach the consumer as a published transition — not
+    # only the containment keys (`metadata.section`) the prior contract
+    # observed.
+    aggregate_failures do
+      expect(change_to(changes, "metadata.section")).to eq("Bucky")
+      expect(change_to(changes, "metadata.section_gid")).to eq("1203152506994884")
+      expect(change_to(changes, "metadata.project_gid")).to eq("1203152506994879")
+      expect(change_to(changes, "metadata.workspace_gid")).to eq("498346170860")
+      expect(change_to(changes, "metadata.workspace_name")).to eq("Personal Projects")
+      expect(change_to(changes, "metadata.assignee_name")).to eq("Bart Agapinan")
+      expect(changes.keys).to all(match(/\A(metadata\.)?[a-z0-9_]+\z/))
+    end
+    # Observation-time and provenance distinctions survive: the live rows
+    # carry the live observation time and sync-compare provenance, while the
+    # baseline keeps its own recorded observation and backfill provenance.
+    live_row = changes.values.first
+    aggregate_failures do
+      expect(live_row.observed_at).to eq(Time.zone.parse("2026-10-02T10:00:00Z"))
+      expect(live_row.payload.fetch("observed_at")).to eq("2026-10-02T10:00:00.000000Z")
+      expect(live_row.payload["provenance"]).to include(
+        "detected_by" => "sync_compare", "sync_run_id" => "sync-run-20261002T100000Z-asana"
+      )
+      expect(baseline.observed_at).to eq(Time.zone.parse("2026-09-15T09:30:00Z"))
+      expect(baseline.payload.fetch("provenance")).to include("detected_by" => "backfill", "backfilled_at" => "2026-10-01T12:00:00.000000Z")
+    end
+    # Nothing the contract forbids leaves with the metadata: note bodies stay
+    # digest-only and no internal row state is published as metadata.
+    published = OutboxEntry.all.map { |entry| entry.payload.to_json }.join
+    aggregate_failures do
+      expect(published).not_to include("private note body that must never be published")
+      expect(published).not_to include(Base::SyncItem::DISAPPEARANCE_MARKER_KEY)
     end
   end
 
@@ -418,6 +511,27 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     end
   end
 
+  # Verified owner decision on #222 (comments 7334970352/7334982554): the
+  # dry-run summary must identify withheld low-confidence memberships with
+  # counts by confidence while the backfill itself still excludes them from
+  # the outbox, so the operator can review what publication will omit.
+  it "previews withheld memberships with counts by confidence while the backfill still excludes them" do
+    confirmed = SyncCollection.create!(title: "Confirmed", mapping_method: "source_sync_id", mapping_confidence: "high")
+    tentative = SyncCollection.create!(title: "Tentative", mapping_method: "title_fallback", mapping_confidence: "low")
+    item_class = source_item_class("BackfillWithheldPreviewItem", "Asana")
+    existing_item(item_class, external_id: "confirmed-1", service_name: "Asana:work", collection: confirmed)
+    existing_item(item_class, external_id: "tentative-1", service_name: "Asana:work", collection: tentative)
+
+    expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
+      "Backfill dry run: items: asana=2; mappings: confirmed=1; withheld: tentative=1; skipped: none\n"
+    ).to_stdout
+
+    task.reenable
+    task.invoke
+
+    expect(OutboxEntry.where(record_kind: "mapping").pluck(:external_id)).to eq(["confirmed-1"])
+  end
+
   it "reports the same inferred memberships the backfill publishes for an unlabeled collection" do
     unlabeled = SyncCollection.create!(title: "Unlabeled")
     asana_class = source_item_class("BackfillInferredAsanaItem", "Asana")
@@ -428,7 +542,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
                                    collection: unlabeled, title: "Same title")
 
     expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
-      "Backfill dry run: items: asana=1, omnifocus=1; mappings: inferred=2; skipped: none\n"
+      "Backfill dry run: items: asana=1, omnifocus=1; mappings: inferred=2; withheld: none; skipped: none\n"
     ).to_stdout
 
     task.reenable
@@ -480,7 +594,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     )
 
     expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
-      "Backfill dry run: items: omnifocus=1; mappings: confirmed=1; skipped: none\n"
+      "Backfill dry run: items: omnifocus=1; mappings: confirmed=1; withheld: none; skipped: none\n"
     ).to_stdout
     expect(partial.reload.mapping_last_observed_at).to be_nil
 
@@ -502,7 +616,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     # item the backfill would skip (its baseline is already stored) must not
     # be reported as backfillable.
     expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
-      "Backfill dry run: items: omnifocus=1; mappings: none; skipped: omnifocus=1\n"
+      "Backfill dry run: items: omnifocus=1; mappings: none; withheld: none; skipped: omnifocus=1\n"
     ).to_stdout
   end
 
@@ -516,7 +630,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     baselined.update_column(:last_snapshot, { "version" => 1, "title" => "Live baseline" })
 
     expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
-      "Backfill dry run: items: omnifocus=1; mappings: none; skipped: omnifocus=1\n"
+      "Backfill dry run: items: omnifocus=1; mappings: none; withheld: none; skipped: omnifocus=1\n"
     ).to_stdout
 
     task.reenable
@@ -555,7 +669,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
 
     aggregate_failures do
       expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(
-        "Backfill dry run: items: omnifocus=1, asana=1; mappings: confirmed=1, inferred=1; skipped: asana=1\n"
+        "Backfill dry run: items: omnifocus=1, asana=1; mappings: confirmed=1, inferred=1; withheld: none; skipped: asana=1\n"
       ).to_stdout
       expect(Thread.current[:global_options]).to be_nil
       item_states.each do |item, state|
@@ -566,6 +680,10 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
       end
       expect(OutboxEntry.all).to be_empty
     end
+  end
+
+  def change_to(changes, field)
+    changes[field]&.payload&.dig("change", "to")
   end
 
   def provenance_and_baseline_attributes
