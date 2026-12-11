@@ -41,6 +41,11 @@ requires a new owner decision, not an implementation detail.
 
 ## Resolution rules
 
+- Ranges use the application's existing time zone. A range starts at
+  `00:00:00`; its due endpoint is the last representable `datetime(6)` instant
+  of the calendar day, `23:59:59.999999`. This preserves calendar boundaries
+  without relying on nanosecond `end_of_day` values that the persisted column
+  cannot retain.
 - Explicit OmniFocus defer and due dates take precedence independently; tags
   fill only the corresponding missing fields.
 - Multiple supported date tags resolve to the intersection of their ranges.

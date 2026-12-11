@@ -87,7 +87,7 @@ RSpec.describe "Omnifocus::Task" do
     shared_examples "a calendar range" do |start_date, end_date|
       it "uses the tag range for missing defer and due dates" do
         expect(task.start_date).to eq(start_date.call)
-        expect(task.due_date).to eq(end_date.call)
+        expect(task.due_date).to eq(end_date.call.change(usec: 999_999))
       end
     end
 
@@ -130,6 +130,12 @@ RSpec.describe "Omnifocus::Task" do
       include_examples "a calendar range", -> { Time.zone.parse("2027-01-01 00:00:00") }, -> { Time.zone.parse("2027-01-31").end_of_day }
     end
 
+    context "with a month tag later in the current year" do
+      let(:tags) { ["12 - December"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2026-12-01 00:00:00") }, -> { Time.zone.parse("2026-12-31").end_of_day }
+    end
+
     # Tags documented by the scheduling article behind #107 but excluded from
     # the supported vocabulary by the owner decisions recorded on that issue.
     # They must never produce a scheduling window.
@@ -150,7 +156,7 @@ RSpec.describe "Omnifocus::Task" do
 
       it "applies only the supported tag range" do
         expect(task.start_date).to eq(Time.zone.parse("2026-04-13 00:00:00"))
-        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day)
+        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day.change(usec: 999_999))
         expect(task.tags).to eq(tags)
       end
     end
@@ -178,7 +184,7 @@ RSpec.describe "Omnifocus::Task" do
 
       it "uses the tag only for the missing due date" do
         expect(task.start_date).to eq(defer_date)
-        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day)
+        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day.change(usec: 999_999))
       end
     end
 
@@ -198,7 +204,7 @@ RSpec.describe "Omnifocus::Task" do
       it "preserves each derived field in targets that support it" do
         expect(Asana::Task.from_external(task)).to include(due_on: "2026-04-17")
         expect(Reclaim::Task.from_external(task)).to include(
-          due: Time.zone.parse("2026-04-17").end_of_day.iso8601,
+          due: Time.zone.parse("2026-04-17").end_of_day.change(usec: 999_999).iso8601,
           snoozeUntil: Time.zone.parse("2026-04-13 00:00:00").iso8601
         )
       end
@@ -240,6 +246,21 @@ RSpec.describe "Omnifocus::Task" do
         expect { task.read_original }.to output(/conflict/i).to_stderr
 
         expect(task.start_date).to be_nil
+        expect(task.due_date).to eq(due_date)
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with conflicting date tags and explicit dates" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:defer_date) { Time.zone.parse("2026-04-09 09:00:00") }
+      let(:due_date) { Time.zone.parse("2026-04-09 17:00:00") }
+      let(:defer_initial_read) { true }
+
+      it "preserves each explicit date while discarding the tag-derived range" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to eq(defer_date)
         expect(task.due_date).to eq(due_date)
         expect(task.tags).to eq(tags)
       end
