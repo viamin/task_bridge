@@ -224,8 +224,8 @@ module Omnifocus
     end
 
     def report_date_tag_conflict(schedule)
-      date_tags = schedule.date_tags.join(", ")
-      warn "[Omnifocus] Date tag conflict on task #{external_id}: the date tags #{date_tags} do not resolve to a single scheduling window; syncing without tag-derived dates"
+      ranges = schedule.range_descriptions.join(" and ")
+      warn "[Omnifocus] Date tag conflict on task #{external_id}: the date tag ranges #{ranges} do not overlap; syncing without tag-derived dates"
     end
   end
 end
