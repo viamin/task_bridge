@@ -42,42 +42,6 @@ require "ostruct"
 module Omnifocus
   # A representation of an Omnifocus task
   class Task < Base::SyncItem
-    WEEKDAY_TAGS = %w[
-      Monday
-      Tuesday
-      Wednesday
-      Thursday
-      Friday
-      Saturday
-      Sunday
-    ].freeze
-
-    MONTH_TAGS = [
-      "01 - January",
-      "02 - February",
-      "03 - March",
-      "04 - April",
-      "05 - May",
-      "06 - June",
-      "07 - July",
-      "08 - August",
-      "09 - September",
-      "10 - October",
-      "11 - November",
-      "12 - December"
-    ].freeze
-
-    RELATIVE_TIME_TAGS = [
-      "Today",
-      "Tomorrow",
-      "This Week",
-      "Next Week",
-      "This Month",
-      "Next Month"
-    ].freeze
-
-    TIME_TAGS = WEEKDAY_TAGS + MONTH_TAGS + RELATIVE_TIME_TAGS
-
     attr_accessor :omnifocus_task
     attr_reader :estimated_minutes, :tags, :project, :sub_item_count, :sub_items
 
@@ -99,7 +63,7 @@ module Omnifocus
 
       @tags = read_external_attribute(omnifocus_task, :tags)
       @tags = @tags.map { |tag| read_external_attribute(tag, :name) } unless @tags.nil?
-      self.due_date = date_from_tags(omnifocus_task, @tags)
+      apply_date_tags
       @sub_items = read_external_attribute(omnifocus_task, :tasks)&.filter_map do |sub_item|
         external_id = self.class.read_external_attribute(sub_item, self.class.external_attribute_map[:external_id])
         next if external_id.blank?
@@ -237,21 +201,22 @@ module Omnifocus
 
     private
 
-    # Creates a due date from a tag if there isn't a due date
-    def date_from_tags(task, tags)
-      task_due_date = read_external_attribute(task, :due_date)
-      return task_due_date unless task_due_date.nil?
-      return if tags.blank?
+    # Fills in the defer and due dates that the task's date tags resolve to.
+    # Explicit OmniFocus dates always win; the tags only fill the fields that
+    # are still missing. Date tags that do not overlap are reported and leave
+    # both fields to the explicit dates.
+    def apply_date_tags
+      schedule = DateTagSchedule.new(tags: @tags)
+      report_date_tag_conflict(schedule) if schedule.conflict?
 
-      tag = (tags & TIME_TAGS).first
-      date = Chronic.parse(tag)
-      return if date.nil?
+      explicit_start_date = start_date
+      explicit_due_date = read_external_attribute(omnifocus_task, :due_date)
+      self.start_date = explicit_start_date || schedule.start
+      self.due_date = explicit_due_date || schedule.finish
+    end
 
-      if date < Time.now
-        date += 1.week if tags.intersect?(WEEKDAY_TAGS)
-        date += 1.year if tags.intersect?(MONTH_TAGS)
-      end
-      date
+    def report_date_tag_conflict(schedule)
+      warn "[Omnifocus] Date tag conflict on task #{external_id}: the date tags #{schedule.date_tags.join(', ')} do not resolve to a single scheduling window; syncing without tag-derived dates"
     end
   end
 end

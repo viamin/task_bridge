@@ -39,6 +39,8 @@
 require "rails_helper"
 
 RSpec.describe "Omnifocus::Task" do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:service) { Omnifocus::Service.new }
   let(:task) { Omnifocus::Task.new(omnifocus_task: properties) }
   let(:id) { SecureRandom.alphanumeric(11) }
@@ -48,6 +50,9 @@ RSpec.describe "Omnifocus::Task" do
   let(:containing_project) { "Folder:Project" }
   let(:tasks) { [] }
   let(:tags) { [] }
+  let(:defer_date) { nil }
+  let(:due_date) { nil }
+  let(:defer_initial_read) { false }
   let(:properties) do
     OpenStruct.new({
       id_: id,
@@ -55,13 +60,15 @@ RSpec.describe "Omnifocus::Task" do
       completed:,
       note: notes,
       containing_project:,
+      defer_date:,
+      due_date:,
       tags: tags.map { |tag| OpenStruct.new({ name: tag }) },
       tasks:
     }.compact)
   end
 
   before do
-    task.read_original
+    task.read_original unless defer_initial_read
   end
 
   it_behaves_like "sync_item" do
@@ -73,38 +80,189 @@ RSpec.describe "Omnifocus::Task" do
   end
 
   context "with time-related tags" do
-    context "with a relative date tag" do
-      let(:tags) { ["This Week"] }
+    around do |example|
+      travel_to(Time.zone.local(2026, 4, 8, 10, 30)) { example.run }
+    end
 
-      it "sets a due date to this week" do
-        expect(task.due_date).to eq(Chronic.parse("the end of this week"))
+    shared_examples "a calendar range" do |start_date, end_date|
+      it "uses the tag range for missing defer and due dates" do
+        expect(task.start_date).to eq(start_date.call)
+        expect(task.due_date).to eq(end_date.call.change(usec: 999_999))
       end
     end
 
-    context "with a month tag" do
-      let(:tags) { ["12 - December"] }
+    {
+      "Today" => ["2026-04-08 00:00:00", "2026-04-08 23:59:59"],
+      "Tomorrow" => ["2026-04-09 00:00:00", "2026-04-09 23:59:59"],
+      "This Week" => ["2026-04-06 00:00:00", "2026-04-10 23:59:59"],
+      "Next Week" => ["2026-04-13 00:00:00", "2026-04-17 23:59:59"],
+      "This Month" => ["2026-04-01 00:00:00", "2026-04-30 23:59:59"],
+      "Next Month" => ["2026-05-01 00:00:00", "2026-05-31 23:59:59"]
+    }.each do |tag, (start_time, end_time)|
+      context "with the #{tag.inspect} tag" do
+        let(:tags) { [tag] }
 
-      it "sets a due date in December" do
-        parsed_date = Chronic.parse("12 - December")
-        # If the date is in the past, the code adds 1 year
-        expected_date = parsed_date < Time.now ? parsed_date + 1.year : parsed_date
-        expect(task.due_date).to eq(expected_date)
-      end
-
-      context "when the date is in the past" do
-        let(:tags) { ["01 - January"] }
-
-        it "sets a due date in the future" do
-          expect(task.due_date).to be > Time.now
-        end
+        include_examples "a calendar range", -> { Time.zone.parse(start_time) }, -> { Time.zone.parse(end_time).end_of_day }
       end
     end
 
     context "with a weekday tag" do
-      let(:tags) { ["Tuesday"] }
+      let(:tags) { ["Wednesday"] }
 
-      it "sets a due date of next Tuesday" do
-        expect(task.due_date).to eq(Chronic.parse("Next Tuesday"))
+      include_examples "a calendar range", -> { Time.zone.parse("2026-04-08 00:00:00") }, -> { Time.zone.parse("2026-04-08").end_of_day }
+    end
+
+    context "with a weekday tag after its occurrence this week" do
+      let(:tags) { ["Monday"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2026-04-13 00:00:00") }, -> { Time.zone.parse("2026-04-13").end_of_day }
+    end
+
+    context "with the current month tag" do
+      let(:tags) { ["04 - April"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2026-04-01 00:00:00") }, -> { Time.zone.parse("2026-04-30").end_of_day }
+    end
+
+    context "with an elapsed month tag" do
+      let(:tags) { ["01 - January"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2027-01-01 00:00:00") }, -> { Time.zone.parse("2027-01-31").end_of_day }
+    end
+
+    context "with a month tag later in the current year" do
+      let(:tags) { ["12 - December"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2026-12-01 00:00:00") }, -> { Time.zone.parse("2026-12-31").end_of_day }
+    end
+
+    # Tags documented by the scheduling article behind #107 but excluded from
+    # the supported vocabulary by the owner decisions recorded on that issue.
+    # They must never produce a scheduling window.
+    ["This Weekend", "This Quarter", "Next Quarter", "This Year", "Next Year", "Someday"].each do |tag|
+      context "with the #{tag.inspect} tag outside the supported vocabulary" do
+        let(:tags) { [tag] }
+
+        it "derives no scheduling window and retains the tag" do
+          expect(task.start_date).to be_nil
+          expect(task.due_date).to be_nil
+          expect(task.tags).to eq(tags)
+        end
+      end
+    end
+
+    context "with a supported date tag and the unsupported This Weekend tag" do
+      let(:tags) { ["Next Week", "This Weekend"] }
+
+      it "applies only the supported tag range" do
+        expect(task.start_date).to eq(Time.zone.parse("2026-04-13 00:00:00"))
+        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day.change(usec: 999_999))
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with compatible date tags" do
+      let(:tags) { ["Next Week", "This Month"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2026-04-13 00:00:00") }, -> { Time.zone.parse("2026-04-17").end_of_day }
+    end
+
+    context "with explicit dates and a date tag" do
+      let(:tags) { ["Next Week"] }
+      let(:defer_date) { Time.zone.parse("2026-04-14 09:00:00") }
+      let(:due_date) { Time.zone.parse("2026-04-16 17:00:00") }
+
+      it "preserves each explicit date" do
+        expect(task.start_date).to eq(defer_date)
+        expect(task.due_date).to eq(due_date)
+      end
+    end
+
+    context "with an explicit defer date and a date tag" do
+      let(:tags) { ["Next Week"] }
+      let(:defer_date) { Time.zone.parse("2026-04-14 09:00:00") }
+
+      it "uses the tag only for the missing due date" do
+        expect(task.start_date).to eq(defer_date)
+        expect(task.due_date).to eq(Time.zone.parse("2026-04-17").end_of_day.change(usec: 999_999))
+      end
+    end
+
+    context "with an explicit due date and a date tag" do
+      let(:tags) { ["Next Week"] }
+      let(:due_date) { Time.zone.parse("2026-04-16 17:00:00") }
+
+      it "uses the tag only for the missing defer date" do
+        expect(task.start_date).to eq(Time.zone.parse("2026-04-13 00:00:00"))
+        expect(task.due_date).to eq(due_date)
+      end
+    end
+
+    context "when syncing a date-tagged task to configured targets" do
+      let(:tags) { ["Next Week"] }
+
+      it "preserves each derived field in targets that support it" do
+        expect(Asana::Task.from_external(task)).to include(due_on: "2026-04-17")
+        expect(Reclaim::Task.from_external(task)).to include(
+          due: Time.zone.parse("2026-04-17").end_of_day.change(usec: 999_999).iso8601,
+          snoozeUntil: Time.zone.parse("2026-04-13 00:00:00").iso8601
+        )
+      end
+    end
+
+    context "with conflicting date tags" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:defer_initial_read) { true }
+
+      it "warns about the conflict and discards the tag-derived dates" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to be_nil
+        expect(task.due_date).to be_nil
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with conflicting date tags and an explicit defer date" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:defer_date) { Time.zone.parse("2026-04-09 09:00:00") }
+      let(:defer_initial_read) { true }
+
+      it "keeps the explicit defer date and discards the tag-derived due date" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to eq(defer_date)
+        expect(task.due_date).to be_nil
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with conflicting date tags and an explicit due date" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:due_date) { Time.zone.parse("2026-04-09 17:00:00") }
+      let(:defer_initial_read) { true }
+
+      it "keeps the explicit due date and discards the tag-derived defer date" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to be_nil
+        expect(task.due_date).to eq(due_date)
+        expect(task.tags).to eq(tags)
+      end
+    end
+
+    context "with conflicting date tags and explicit dates" do
+      let(:tags) { ["Today", "Next Week"] }
+      let(:defer_date) { Time.zone.parse("2026-04-09 09:00:00") }
+      let(:due_date) { Time.zone.parse("2026-04-09 17:00:00") }
+      let(:defer_initial_read) { true }
+
+      it "preserves each explicit date while discarding the tag-derived range" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to eq(defer_date)
+        expect(task.due_date).to eq(due_date)
+        expect(task.tags).to eq(tags)
       end
     end
   end
