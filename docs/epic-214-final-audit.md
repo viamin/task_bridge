@@ -84,7 +84,8 @@ fully met on this branch.
 ## RDR open question status
 
 The low-confidence mapping backfill policy (RDR § Open Questions) is
-resolved (#222, 2026-10-20). The shipped backfill
+resolved by the verified owner decision on #222 (2026-12-02, comments
+7334970352/7334982554). The shipped backfill
 (`task_bridge:backfill_sync_provenance`) publishes `sync_collection`
 membership rows for memberships TaskBridge holds at `confirmed` or
 `inferred` confidence and withholds the `tentative` ones, so a backfill

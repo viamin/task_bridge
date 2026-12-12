@@ -687,7 +687,7 @@ Rules:
 
 ## Open Questions
 
-None open. The one question raised by the original review — whether backfill should publish membership rows for mappings TaskBridge holds at `tentative` confidence — was resolved on 2026-10-20 (#222): backfill publishes `confirmed` and `inferred` memberships and omits `tentative` ones (see Migration and Backfill Implications).
+None open. The one question raised by the original review — whether backfill should publish membership rows for mappings TaskBridge holds at `tentative` confidence — was resolved by the verified owner decision on #222 (2026-12-02, comments 7334970352/7334982554): backfill publishes `confirmed` and `inferred` memberships and omits `tentative` ones (see Migration and Backfill Implications).
 
 ## Rejected Alternatives
 
