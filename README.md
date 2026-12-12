@@ -33,6 +33,12 @@ For OmniFocus for the Web, use the same `TaskBridge` tag setup in the web-backed
 
 If you forget to add a task for a service, strange things might happen, like duplicate tasks being created. Make sure you have the tags created before you run the script.
 
+### Date tags
+
+An OmniFocus task can carry a date tag, and TaskBridge resolves it into a scheduling window (a defer date and a due date) for the services it syncs the task to, such as Reclaim and Asana. The supported tags are `Today`, `Tomorrow`, `This Week` and `Next Week` (Monday through Friday), `This Month` and `Next Month`, the weekday names `Monday` through `Sunday`, and the month tags `01 - January` through `12 - December`.
+
+A defer date or a due date that the task already carries always wins; a date tag only fills in the date the task is missing. When a task carries several date tags, they resolve to the overlapping part of their ranges. When those ranges do not overlap, TaskBridge reports the conflict, syncs the task without the tag-derived dates, and keeps the tags and the dates the task already had. Date-like tags outside the list above, such as `This Weekend`, `This Quarter`, `This Year` or `Someday`, stay ordinary tags and never change the dates. See [docs/omnifocus-date-tags.md](docs/omnifocus-date-tags.md) for the full contract.
+
 ## Github Setup
 
 TaskBridge will sync issues and PRs that are assigned to you or that have a label matching what is configured in the `tags` setting. Issues created in Omnifocus will have the "Github" tag applied.
