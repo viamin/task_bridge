@@ -303,13 +303,16 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     end
   end
 
-  # Verified owner decision on #222 (comments 7334970352/7334982554): a
-  # persisted-row baseline serialization leaves the adapter metadata fields
-  # blank (the stored row carries no provider payload), and those
-  # contract-permitted values must reach TaskBridge Web through the first
-  # real live observation of the item. The backfill itself must stay a
-  # snapshot-only operation: it invents no observations, and it never
-  # publishes note content or internal row state.
+  # The verified owner decision on #222 (comments 7334970352/7334982554)
+  # fixed the backfill shape: baseline item snapshots only — no
+  # `snapshot_seen` rows — marked as baseline rather than presented as
+  # historical change events. A persisted-row baseline serialization
+  # therefore leaves the adapter metadata fields blank (the stored row
+  # carries no provider payload), and those contract-permitted values must
+  # reach TaskBridge Web through the first real live observation of the
+  # item. The backfill itself stays a snapshot-only operation: it invents
+  # no observations, and it never publishes note content or internal row
+  # state.
   it "delivers adapter metadata the blank baseline omitted through the first live observation" do
     payload = JSON.parse(Rails.root.join("spec/fixtures/asana_task.json").read)
     item = nil
@@ -362,7 +365,8 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     # Every contract-permitted metadata key the adapter supplied on the live
     # observation must reach the consumer as a published transition — not
     # only the containment keys (`metadata.section`) the prior contract
-    # observed.
+    # observed. (Asana supplies none of the named volatile exclusions;
+    # GitHub `comments_count` is the one — see the SnapshotDiff spec.)
     aggregate_failures do
       expect(change_to(changes, "metadata.section")).to eq("Bucky")
       expect(change_to(changes, "metadata.section_gid")).to eq("1203152506994884")

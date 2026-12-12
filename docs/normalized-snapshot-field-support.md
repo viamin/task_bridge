@@ -42,7 +42,8 @@ source does not expose the concept today, not that it never could.
 - **GitHub**: `number` (issue/PR number), `pull_request` (PR flag), `draft`
   (PR draft state, PRs only), `repository` (`owner/name`), `author` (issue
   author login), `assignees` (assignee logins), `milestone` (title),
-  `comments_count`.
+  `comments_count` (published in the snapshot but excluded from the
+  observation diff — see Observation emission).
 - **Google Tasks**: `list`, `list_id` (containing task list identity, when
   known from the service), `parent` (parent task id), `web_view_link` (web
   UI deep link).
@@ -119,9 +120,14 @@ never the bare `service_type`. That default is the verified owner decision
 on #222 (comments 7334970352/7334982554): the owner-selected stable,
 non-null default instance, published by an unnamed service in every path
 that publishes identity — live items, observations, mappings, sync-run
-summaries, deletion tombstones, and the baseline backfill — so
+summaries, deletion tombstones, GitHub activity rows
+(`Github::ActivityEmitter`), and the baseline backfill — so
 `service_instance` is always populated and those keys stay stable across
-runs. It is a placeholder, not a discriminator: it does not separate
+runs. The GitHub activity path belongs in that enumeration because its
+observation keys embed the instance as well: an unnamed GitHub service
+publishes `github:default` there, with keys like
+`tb:v1:obs:github:default:123:activity:456`. The default is a
+placeholder, not a discriminator: it does not separate
 unnamed deployments of the same provider, because every one of them
 publishes the same `<service_type>:default` value. Distinguishing two
 accounts of one provider requires configuring a distinct instance name
@@ -165,10 +171,12 @@ outbox rows or advance the diff baseline.
   in it. The first sync after a backfill therefore reports each of them once
   as a real transition; that is how those values first reach TaskBridge Web,
   and the backfill must not invent them. Because every contract-permitted
-  metadata key is diffed (see **Source observations**), that delivery covers
-  the full documented per-adapter metadata set, and the live rows keep their
-  own observation time and `sync_compare` provenance so the consumer can
-  distinguish them from the backfill's snapshot-only baseline.
+  metadata key is diffed except the one named volatile exclusion (see
+  **Source observations**), that delivery covers the documented
+  per-adapter metadata set minus the excluded keys, and the live rows
+  keep their own observation time and `sync_compare` provenance so the
+  consumer can distinguish them from the backfill's snapshot-only
+  baseline.
 - **Source observations** (`Outbox::ObservationEmitter`, hooked into
   `Base::SyncItem#refresh_from_external!`): a first observation emits
   `snapshot_seen` (with the full snapshot embedded); later refreshes emit
@@ -177,12 +185,21 @@ outbox rows or advance the diff baseline.
   contract-permitted metadata key the adapter's `normalized_metadata`
   supplies** (`metadata.section`, `metadata.section_gid`,
   `metadata.project_gid`, `metadata.progress`, …) — not only the
-  containment keys. That is the verified owner decision on #222 (comments
-  7334970352/7334982554): the values an adapter reads from its payload
-  must reach TaskBridge Web through the first live observation after a
-  backfill, so no documented metadata key may be silently undiffed.
-  Volatile, derived, identity, and provenance-only fields are excluded, so
-  re-observation without a real change emits nothing.
+  containment keys. The verified owner decision on #222 (comments
+  7334970352/7334982554) fixed the backfill shape that forces this: the
+  backfill publishes baseline item snapshots only — no `snapshot_seen`
+  rows — marked as baseline rather than presented as historical change
+  events. A persisted-row baseline serializes the payload-read metadata
+  keys blank and the backfill must not invent them, so the first live
+  observation is the only path those values reach TaskBridge Web through:
+  no documented metadata key may be silently undiffed. Exactly one
+  documented key is excluded by name instead: GitHub `comments_count` is
+  a derived count whose every change the GitHub activity path
+  (`Github::ActivityEmitter`) already publishes as a `comment_added`
+  observation keyed by the stable event ID, so diffing the count would
+  republish the same source fact under a second key shape. Other
+  volatile, derived, identity, and provenance-only fields are likewise
+  excluded, so re-observation without a real change emits nothing.
 - **Created representations** (`Base::Service#persist_created_sync_data_for`):
   a cross-service representation created by sync emits its `snapshot_seen`
   row with `provenance.detected_by: created_by_sync` unless its own refresh
