@@ -42,7 +42,8 @@ source does not expose the concept today, not that it never could.
 - **GitHub**: `number` (issue/PR number), `pull_request` (PR flag), `draft`
   (PR draft state, PRs only), `repository` (`owner/name`), `author` (issue
   author login), `assignees` (assignee logins), `milestone` (title),
-  `comments_count`.
+  `comments_count` (published in the snapshot but excluded from the
+  observation diff — see Observation emission).
 - **Google Tasks**: `list`, `list_id` (containing task list identity, when
   known from the service), `parent` (parent task id), `web_view_link` (web
   UI deep link).
@@ -103,22 +104,51 @@ source does not expose the concept today, not that it never could.
 
 `source.service_type` carries the stable adapter-family identifier from the
 publication contract (#215), not the display name returned by
-`Base::SyncItem#provider`. The serializer applies
-`Base::Service.service_identifier_for(provider)` so each value is the
-class-name in snake_case (e.g. `asana`, `google_tasks`, `omnifocus`,
-`github`, `instapaper`, `reminders`, `reclaim`, `google_keep`).
+`Base::SyncItem#provider`. `Outbox::SourceIdentity` derives it from
+`Base::Service.service_identifier_for(provider)` and canonicalizes legacy
+class-name spellings, so values include `asana`, `google_tasks`, `omnifocus`,
+`github`, `instapaper`, `reminders`, `reclaim`, and `google_keep`.
 
 `source.service_instance` is **always** populated — including for a
 freshly constructed item that has not gone through
 `capture_source_identity` — so consumers must not code for a nilable
-value. `Outbox::SourceIdentity` embeds the `service_type` followed by the
-captured instance segment when one exists (`asana:work`,
-`omnifocus:default`), and yields the bare `service_type` (`asana`)
-otherwise; the per-instance component therefore belongs only in
-`source.service_instance`, never in `source.service_type`. Like `item_key`
-and idempotency keys, `service_instance` is opaque: consumers must not
-parse it by splitting on `:` because segments may themselves contain
-colons.
+value. `Outbox::SourceIdentity` embeds the canonical `service_type`
+followed by the captured instance segment when one exists (`asana:work`),
+and the permanent `<service_type>:default` instance otherwise
+(`asana:default`, `omnifocus:default` — the minimum shape RDR #215 shows),
+never the bare `service_type`. That default is the verified owner decision
+on #222 (comments 7334970352/7334982554): the owner-selected stable,
+non-null default instance, published by an unnamed service in every path
+that publishes identity — live items, observations, mappings, sync-run
+summaries, deletion tombstones, GitHub activity rows
+(`Github::ActivityEmitter`), and the baseline backfill — so
+`service_instance` is always populated and those keys stay stable across
+runs. The GitHub activity path belongs in that enumeration because its
+observation keys embed the instance as well: an unnamed GitHub service
+publishes `github:default` there, with keys like
+`tb:v1:obs:github:default:123:activity:456`. The default is a
+placeholder, not a discriminator: it does not separate
+unnamed deployments of the same provider, because every one of them
+publishes the same `<service_type>:default` value. Distinguishing two
+accounts of one provider requires configuring a distinct instance name
+for each (`asana:work`, `asana:personal`); the identity shape alone
+provides no such separation. The per-instance component therefore belongs
+only in `source.service_instance`, never in `source.service_type`. Like
+`item_key` and idempotency keys, `service_instance` is opaque: consumers
+must not parse it by splitting on `:` because segments may themselves
+contain colons.
+
+`item_key` is published under the same canonical spelling: it carries the
+canonical service identifier — the `source.service_type` plus the
+underscored instance qualifier when the service has one — and the
+external ID. An unnamed service has no instance qualifier, so its item key
+stays `asana:<external_id>`: the default instance qualifies
+`source.service_instance` (and the idempotency keys that embed it) but
+never forks the item key, keeping live and backfill keys identical. A row
+stored with a legacy spelling of its service name (`OmniFocus`, `GitHub`)
+therefore publishes the key a canonically spelled row publishes, so
+TaskBridge Web correlates the two instead of treating them as unrelated
+items.
 
 ## Observation emission (#219)
 
@@ -130,16 +160,46 @@ outbox rows or advance the diff baseline.
 
 - **Baseline**: the last published snapshot per item is stored in
   `sync_items.last_snapshot` (timestamps rendered as ISO 8601 UTC so JSON
-  round-trips stay diff-stable).
+  round-trips stay diff-stable). Both the sync flow
+  (`Outbox::ObservationEmitter`) and the #222 backfill
+  (`SyncBackfill::Baseline`) render it through
+  `Base::SnapshotSerializer.published`, so a re-observation of an unchanged
+  task diffs to nothing instead of drifting on timestamp rendering. A
+  backfilled baseline is built from the persisted row, which carries no live
+  provider payload, so the fields an adapter reads from its payload (`tags`,
+  `project`, `sub_item_count`, and the observed `metadata` entries) are blank
+  in it. The first sync after a backfill therefore reports each of them once
+  as a real transition; that is how those values first reach TaskBridge Web,
+  and the backfill must not invent them. Because every contract-permitted
+  metadata key is diffed except the one named volatile exclusion (see
+  **Source observations**), that delivery covers the documented
+  per-adapter metadata set minus the excluded keys, and the live rows
+  keep their own observation time and `sync_compare` provenance so the
+  consumer can distinguish them from the backfill's snapshot-only
+  baseline.
 - **Source observations** (`Outbox::ObservationEmitter`, hooked into
   `Base::SyncItem#refresh_from_external!`): a first observation emits
   `snapshot_seen` (with the full snapshot embedded); later refreshes emit
   one `source_changed` row per field transition via `Outbox::SnapshotDiff`.
-  The diffed fields are `SnapshotDiff::OBSERVED_FIELDS` plus the
-  containment metadata keys (`metadata.folder`, `metadata.list`,
-  `metadata.list_id`, `metadata.section`). Volatile, derived, identity, and
-  provenance-only fields are excluded, so re-observation without a real
-  change emits nothing.
+  The diffed fields are `SnapshotDiff::OBSERVED_FIELDS` plus **every
+  contract-permitted metadata key the adapter's `normalized_metadata`
+  supplies** (`metadata.section`, `metadata.section_gid`,
+  `metadata.project_gid`, `metadata.progress`, …) — not only the
+  containment keys. The verified owner decision on #222 (comments
+  7334970352/7334982554) fixed the backfill shape that forces this: the
+  backfill publishes baseline item snapshots only — no `snapshot_seen`
+  rows — marked as baseline rather than presented as historical change
+  events. A persisted-row baseline serializes the payload-read metadata
+  keys blank and the backfill must not invent them, so the first live
+  observation is the only path those values reach TaskBridge Web through:
+  no documented metadata key may be silently undiffed. Exactly one
+  documented key is excluded by name instead: GitHub `comments_count` is
+  a derived count whose every change the GitHub activity path
+  (`Github::ActivityEmitter`) already publishes as a `comment_added`
+  observation keyed by the stable event ID, so diffing the count would
+  republish the same source fact under a second key shape. Other
+  volatile, derived, identity, and provenance-only fields are likewise
+  excluded, so re-observation without a real change emits nothing.
 - **Created representations** (`Base::Service#persist_created_sync_data_for`):
   a cross-service representation created by sync emits its `snapshot_seen`
   row with `provenance.detected_by: created_by_sync` unless its own refresh
@@ -150,10 +210,18 @@ outbox rows or advance the diff baseline.
   every member when the collection's mapping provenance meaningfully
   changes (for example `title_fallback` upgrading to `source_sync_id`).
   Internal confidence values map to the contract's vocabulary
-  (high → `confirmed`; medium/low → `tentative`).
+  (high → `confirmed`; medium → `inferred`; low → `tentative`).
 - **Key uniqueness**: when one observation yields several field transitions,
   each row's idempotency key carries a sequence segment
   (`Outbox::IdempotencyKey`), per the RDR #215 rule for colliding observed
   timestamps. The baseline is only advanced after every row is enqueued, so
   a failed enqueue can re-detect a transition (at-least-once) but never
   silently swallows one.
+
+## Backfilling an existing deployment (#222)
+
+Deployments that enabled publication after years of syncing hold no
+baseline rows, so their first hours of publication would report every task
+as brand new. `task_bridge:backfill_sync_provenance` seeds the outbox with
+current-state baselines first — preview it with `-- --pretend`, then run it
+for real; `docs/taskbridge-web-backfill.md` covers both steps.

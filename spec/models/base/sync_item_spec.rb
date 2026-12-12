@@ -712,6 +712,30 @@ RSpec.describe "Base::SyncItem", :full_options do
     end
   end
 
+  # The published item key is the correlation key TaskBridge Web matches rows
+  # by, so a row stored with a legacy spelling of its service name publishes
+  # the key a canonically spelled row publishes — otherwise TaskBridge Web
+  # treats the two spellings of one item as unrelated items.
+  describe "#item_key" do
+    it "publishes the canonical key for a row stored with a legacy service spelling" do
+      legacy_item = omnifocus_item_class.create!(
+        title: "Buy milk",
+        external_id: "of-legacy",
+        source_service_name: "OmniFocus"
+      )
+      canonical_item = omnifocus_item_class.create!(
+        title: "Buy milk",
+        external_id: "of-canonical",
+        source_service_name: "Omnifocus"
+      )
+
+      aggregate_failures do
+        expect(legacy_item.item_key).to eq("omnifocus:of-legacy")
+        expect(canonical_item.item_key).to eq("omnifocus:of-canonical")
+      end
+    end
+  end
+
   describe "multiple service instances" do
     it "keeps item service identity local when thread-global options change later" do
       item = asana_item_class.new(
@@ -843,6 +867,60 @@ RSpec.describe "Base::SyncItem", :full_options do
       item.observe_source!
 
       expect(item.reload.last_observed_at).to be_within(1.minute).of(Time.current)
+    end
+  end
+
+  describe ".inferred_service_name_for" do
+    let(:collection) { SyncCollection.create!(title: "Buy milk") }
+    let(:item) do
+      asana_item_class.create!(
+        title: "Buy milk",
+        external_id: "asana-456",
+        notes: "omnifocus_id: of-456",
+        sync_collection: collection
+      )
+    end
+
+    it "infers the service instance from a peer's sync ID note" do
+      peer_notes = [[item.id + 1, "asana_work_id: asana-456"]]
+
+      expect(Base::SyncItem.inferred_service_name_for(item, peer_notes:)).to eq("Asana:work")
+    end
+
+    it "leaves the service unqualified when the peer's note carries no instance" do
+      peer_notes = [[item.id + 1, "asana_id: asana-456"]]
+
+      expect(Base::SyncItem.inferred_service_name_for(item, peer_notes:)).to eq("Asana")
+    end
+
+    it "ignores notes belonging to a different service" do
+      peer_notes = [[item.id + 1, "reminders_id: asana-456"]]
+
+      expect(Base::SyncItem.inferred_service_name_for(item, peer_notes:)).to eq("Asana")
+    end
+
+    # Matching on a bare prefix would read "archive" as an instance name.
+    it "ignores a peer key that only shares the service type's prefix" do
+      peer_notes = [[item.id + 1, "asanaarchive_id: asana-456"]]
+
+      expect(Base::SyncItem.inferred_service_name_for(item, peer_notes:)).to eq("Asana")
+    end
+
+    it "ignores the item's own notes when the supplied peer notes include it" do
+      peer_notes = [[item.id, "asana_work_id: asana-456"]]
+
+      expect(Base::SyncItem.inferred_service_name_for(item, peer_notes:)).to eq("Asana")
+    end
+
+    it "reads the peers' notes itself when none are supplied" do
+      omnifocus_item_class.create!(
+        title: "Buy milk",
+        external_id: "of-456",
+        notes: "asana_work_id: asana-456",
+        sync_collection: collection
+      )
+
+      expect(Base::SyncItem.inferred_service_name_for(item)).to eq("Asana:work")
     end
   end
 

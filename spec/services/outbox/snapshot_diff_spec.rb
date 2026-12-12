@@ -103,6 +103,53 @@ RSpec.describe Outbox::SnapshotDiff do
       .to eq({ "field" => "metadata.section", "from" => "Today", "to" => "Upcoming" })
   end
 
+  # The verified owner decision on #222 (comments 7334970352/7334982554)
+  # fixed the backfill shape this rule serves: baseline item snapshots
+  # only — no `snapshot_seen` rows — marked as baseline rather than
+  # presented as historical change events. A persisted-row baseline
+  # serializes the payload-read adapter metadata blank, and the backfill
+  # must not invent it, so the first live observation is the only path
+  # those values reach TaskBridge Web through. Contract-permitted adapter
+  # metadata — every key an adapter's `normalized_metadata` supplies, such
+  # as Instapaper's `progress` or Asana's `section_gid` — is therefore an
+  # observed field, with one named exclusion: GitHub `comments_count`
+  # (see the volatile-count examples below).
+  it "reports changes to every adapter metadata key the snapshot carries" do
+    expect(transition("metadata.progress") { |s| s.deep_merge(metadata: { "progress" => 0.9 }) })
+      .to eq({ "field" => "metadata.progress", "from" => 0.5, "to" => 0.9 })
+  end
+
+  it "reports blank-to-observed metadata keys the backfill baseline serialized blank" do
+    blank_baseline = base_snapshot.merge(metadata: {})
+
+    transitions = described_class.transitions(blank_baseline, base_snapshot)
+
+    expect(transitions).to contain_exactly(
+      { "field" => "metadata.section", "from" => nil, "to" => "Today" },
+      { "field" => "metadata.progress", "from" => nil, "to" => 0.5 }
+    )
+  end
+
+  # The one named exclusion from the adapter-metadata rule: GitHub's
+  # `comments_count` is a derived count whose every change the GitHub
+  # activity path (`Github::ActivityEmitter`) already publishes as a
+  # `comment_added` observation keyed by the stable event ID, so diffing
+  # the count would republish the same source fact under a second key
+  # shape. Its blank-baseline delivery is omitted for the same reason: the
+  # count is activity data, not an undiffed task fact.
+  it "ignores changes to the volatile GitHub comments count" do
+    counted = base_snapshot.deep_merge(metadata: { "comments_count" => 3 })
+    recounted = base_snapshot.deep_merge(metadata: { "comments_count" => 9 })
+
+    expect(described_class.transitions(counted, recounted)).to eq([])
+  end
+
+  it "does not deliver the comments count a blank backfill baseline omitted" do
+    live = base_snapshot.deep_merge(metadata: { "comments_count" => 3 })
+
+    expect(described_class.transitions(base_snapshot, live)).to eq([])
+  end
+
   it "reports flag, priority, project, notes digest, and parent changes" do
     aggregate_failures do
       expect(transition("flagged") { |s| s.merge(flagged: true) }).to be_present
@@ -114,13 +161,18 @@ RSpec.describe Outbox::SnapshotDiff do
     end
   end
 
-  it "ignores volatile, derived, provenance-only, and unobserved metadata fields" do
+  # Volatile, derived, identity, and provenance-only fields stay excluded so
+  # re-observation without a real change emits nothing. Adapter metadata keys
+  # are NOT in that set: they carry real source facts, so they diff (see the
+  # adapter-metadata examples above) — except the one named volatile
+  # exclusion, GitHub `comments_count`, which the GitHub activity path
+  # already publishes per event.
+  it "ignores volatile, derived, and provenance-only fields" do
     new_snapshot = base_snapshot.deep_merge(
       observed_at: Time.zone.parse("2026-10-05T11:00:00Z"),
       sync_collection_id: 84,
       source_updated_at: Time.zone.parse("2026-10-05T10:59:00Z"),
-      source_created_at: Time.zone.parse("2026-09-01T09:00:00Z"),
-      metadata: { "section" => "Today", "progress" => 0.9 }
+      source_created_at: Time.zone.parse("2026-09-01T09:00:00Z")
     )
 
     expect(described_class.transitions(base_snapshot, new_snapshot)).to eq([])

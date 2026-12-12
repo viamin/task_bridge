@@ -46,6 +46,26 @@ RSpec.describe Github::ActivityEmitter do
     expect(row.payload.to_json).not_to include("this must never leave the adapter")
   end
 
+  # The activity path publishes identity too. The verified owner decision
+  # on #222 (comments 7334970352/7334982554) requires the permanent
+  # `<service_type>:default` identity to be applied consistently in the
+  # backfill and every live publication path, because it is part of stable
+  # idempotency keys. The activity key embeds `service_instance`, so an
+  # unnamed GitHub service must publish `github:default` there — never the
+  # bare service name — keeping the permanent key stable across runs.
+  it "publishes the default-qualified identity and its permanent activity key" do
+    events = [{ "id" => 456, "event" => "commented", "created_at" => occurred_at }]
+
+    described_class.emit_for(item, events:, since:)
+
+    row = OutboxEntry.where(record_kind: "observation").where.not(event_type: "snapshot_seen").sole
+    aggregate_failures do
+      expect(row.service_instance).to eq("github:default")
+      expect(row.payload.fetch("source")).to include("service_instance" => "github:default")
+      expect(row.idempotency_key).to eq("tb:v1:obs:github:default:123:activity:456")
+    end
+  end
+
   it "isolates an outbox write failure so the sync run keeps going" do
     events = [{ "id" => 456, "event" => "commented", "created_at" => occurred_at }]
     failure = ActiveRecord::StatementInvalid.new("database is locked")

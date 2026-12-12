@@ -993,10 +993,10 @@ RSpec.describe "task_bridge:sync task" do
       end
 
       row = OutboxEntry.find_by(record_kind: "sync_run")
-      expect(row).to have_attributes(service_type: "passing", service_instance: "passing")
-      expect(row.idempotency_key).to start_with("tb:v1:sync_run:passing:sync-run-")
+      expect(row).to have_attributes(service_type: "passing", service_instance: "passing:default")
+      expect(row.idempotency_key).to start_with("tb:v1:sync_run:passing:default:sync-run-")
       expect(row.payload).to include(
-        "service_instance" => "passing",
+        "service_instance" => "passing:default",
         "status" => "success",
         "items_synced" => 1,
         "error" => nil
