@@ -78,8 +78,11 @@ and that setting does not exist yet. When it lands it will surface as
 - Read over AppleScript (macOS only). Creation, modification, completion,
   defer, and due dates are all available; `estimated_minutes` and the flag
   are extracted.
-- Tag-derived due dates (weekday/month/relative tags) are applied when the
-  task has no explicit due date.
+- Date tags fill in the defer and due dates the task does not carry itself:
+  the supported vocabulary (relative, weekday and month-of-year tags), the
+  range each tag resolves to, and how conflicting tags are reported are
+  specified in `docs/omnifocus-date-tags.md`. An explicit defer or due date
+  always wins; tags outside the supported vocabulary stay ordinary tags.
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common
