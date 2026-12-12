@@ -209,10 +209,18 @@ module Omnifocus
       schedule = DateTagSchedule.new(tags: @tags)
       report_date_tag_conflict(schedule) if schedule.conflict?
 
-      explicit_start_date = start_date
-      explicit_due_date = read_external_attribute(omnifocus_task, :due_date)
       self.start_date = explicit_start_date || schedule.start
       self.due_date = explicit_due_date || schedule.finish
+    end
+
+    # The defer date the OmniFocus task carries, if any.
+    def explicit_start_date
+      start_date
+    end
+
+    # The due date the OmniFocus task carries, if any.
+    def explicit_due_date
+      read_external_attribute(omnifocus_task, :due_date)
     end
 
     def report_date_tag_conflict(schedule)
