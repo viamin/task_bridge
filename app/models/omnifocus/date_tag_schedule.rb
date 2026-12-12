@@ -14,6 +14,10 @@ module Omnifocus
   #
   # Tags outside that vocabulary are ordinary tags: they never produce a
   # scheduling window and never trigger a conflict.
+  #
+  # The vocabulary and the rules that resolve it live in one class on purpose:
+  # a supported tag and the window it resolves to must not be able to drift
+  # apart. The class therefore exceeds the usual size target.
   class DateTagSchedule
     # The relative date tags, mapped to the window they resolve to. The
     # mapping lives with the vocabulary so that every supported tag is
@@ -124,7 +128,7 @@ module Omnifocus
 
     # The current calendar day in the application's time zone.
     def today
-      now.in_time_zone.to_date
+      @today ||= now.in_time_zone.to_date
     end
 
     # The intersection of the ranges of all supported date tags, or nil when
