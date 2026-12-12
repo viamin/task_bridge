@@ -9,7 +9,7 @@ module Omnifocus
   #   * Today / Tomorrow         - the entire calendar day
   #   * This Week / Next Week    - Monday through Friday of that week
   #   * This Month / Next Month  - the entire calendar month
-  #   * Monday .. Sunday         - the next occurrence of that weekday
+  #   * Monday .. Friday         - the next occurrence of that weekday
   #   * "01 - January" .. "12 - December" - that month, this year or the next
   #
   # Tags outside that vocabulary are ordinary tags: they never produce a
@@ -24,9 +24,7 @@ module Omnifocus
       "Tuesday" => 2,
       "Wednesday" => 3,
       "Thursday" => 4,
-      "Friday" => 5,
-      "Saturday" => 6,
-      "Sunday" => 0
+      "Friday" => 5
     }.freeze
     # Month-of-year tag names mapped to their month number.
     MONTH_OF_YEAR_TAGS = {
