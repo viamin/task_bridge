@@ -166,7 +166,11 @@ module Omnifocus
     # month has ended.
     def month_of_year_window(tag)
       month_number = MONTH_OF_YEAR_TAGS.fetch(tag)
-      year = month_number >= today.month ? today.year : today.year + 1
+      year = if month_number >= today.month
+        today.year
+      else
+        today.year + 1
+      end
       month_window(Date.new(year, month_number, 1))
     end
 
