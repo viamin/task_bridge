@@ -2,10 +2,11 @@
 
 module SyncBackfill
   # Read-only dry run for the baseline backfill (#222): reports planned item
-  # snapshots and eligible mappings per service without writing outbox rows or
-  # provenance. Counts are derived from Baseline's eligibility rules, the
-  # provenance inference, and the emitter's label mapping so the report cannot
-  # drift from the real backfill.
+  # snapshots, published mappings, withheld mappings, and skipped items per
+  # service and confidence without writing outbox rows or provenance. Counts
+  # are derived from Baseline's eligibility rules, the provenance inference,
+  # and the emitter's label mapping so the report cannot drift from the real
+  # backfill.
   class Preview
     def self.run!
       new.run!
@@ -13,8 +14,10 @@ module SyncBackfill
 
     def run!
       counts = item_counts
-      mappings = mapping_counts
-      puts "Backfill dry run: items: #{format_counts(counts.fetch(:items))}; mappings: #{format_counts(mappings)}; skipped: #{format_counts(counts.fetch(:skipped))}"
+      mappings, withheld = mapping_counts
+      puts "Backfill dry run: items: #{format_counts(counts.fetch(:items))}; " \
+           "mappings: #{format_counts(mappings)}; withheld: #{format_counts(withheld)}; " \
+           "skipped: #{format_counts(counts.fetch(:skipped))}"
     end
 
     private
@@ -27,29 +30,50 @@ module SyncBackfill
       end
     end
 
-    # Counts eligible members per collection at the confidence a real run
-    # would publish — including the label the provenance backfill is about to
-    # infer for collections without complete mapping provenance — so the
-    # report can never drift from what the backfill publishes.
+    # Counts the members a real run would publish per collection at the
+    # confidence it would publish them — including the label the provenance
+    # backfill is about to infer for collections without complete mapping
+    # provenance — so the report can never drift from what the backfill
+    # publishes. Memberships the backfill withholds are reported separately,
+    # by the same confidence vocabulary, so an operator can review what
+    # publication will omit (the owner's decision on #222).
     def mapping_counts
-      SyncCollection.includes(:sync_items).find_each.with_object(Hash.new(0)) do |collection, counts|
-        members = SyncBackfill::SourceProvenance.members_in_inference_order(collection)
-        confidence = eligible_mapping_confidences[
-          SyncBackfill::SourceProvenance.effective_mapping_confidence(collection, peer_notes: peer_notes_for(members))
-        ]
-        next unless confidence
+      published = Hash.new(0)
+      withheld = Hash.new(0)
 
-        member_count = members.count { |item| item.external_id.present? }
+      each_collection_confidence do |confidence, member_count|
         next if member_count.zero?
+        next if confidence.blank?
 
-        counts[confidence] += member_count
+        label = published_confidence(confidence)
+        if SyncBackfill::Baseline::ELIGIBLE_MAPPING_CONFIDENCES.include?(confidence)
+          published[label] += member_count
+        else
+          withheld[label] += member_count
+        end
+      end
+
+      [published, withheld]
+    end
+
+    # The confidence and publishable member count of every collection, in the
+    # order inference sees them.
+    def each_collection_confidence
+      SyncCollection.includes(:sync_items).find_each do |collection|
+        members = SyncBackfill::SourceProvenance.members_in_inference_order(collection)
+        confidence = SyncBackfill::SourceProvenance.effective_mapping_confidence(
+          collection, peer_notes: peer_notes_for(members)
+        )
+        member_count = members.count { |item| item.external_id.present? }
+
+        yield(confidence, member_count)
       end
     end
 
-    # Derived from Baseline's eligibility rule and the emitter's label mapping
-    # so the report can never drift from what the backfill publishes.
-    def eligible_mapping_confidences
-      Outbox::MappingEmitter::CONFIDENCE.slice(*SyncBackfill::Baseline::ELIGIBLE_MAPPING_CONFIDENCES)
+    # The contract's vocabulary for an internal confidence. Unknown values
+    # pass through unchanged, exactly as the emitter publishes them.
+    def published_confidence(confidence)
+      Outbox::MappingEmitter::CONFIDENCE.fetch(confidence, confidence)
     end
 
     def peer_notes_for(items)

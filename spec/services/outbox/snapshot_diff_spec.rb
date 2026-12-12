@@ -109,11 +109,14 @@ RSpec.describe Outbox::SnapshotDiff do
   # presented as historical change events. A persisted-row baseline
   # serializes the payload-read adapter metadata blank, and the backfill
   # must not invent it, so the first live observation is the only path
-  # those values reach TaskBridge Web through. Contract-permitted adapter
-  # metadata — every key an adapter's `normalized_metadata` supplies, such
-  # as Instapaper's `progress` or Asana's `section_gid` — is therefore an
-  # observed field, with one named exclusion: GitHub `comments_count`
-  # (see the volatile-count examples below).
+  # those values reach TaskBridge Web through. That delivery is the owner's
+  # request for the eventual recovery of the permitted adapter metadata a
+  # baseline serialization leaves blank (#222 comment 7626494142).
+  # Contract-permitted adapter metadata — every key an adapter's
+  # `normalized_metadata` supplies, such as Instapaper's `progress` or
+  # Asana's `section_gid` — is therefore an observed field, with one named
+  # exclusion: GitHub `comments_count` (see the volatile-count examples
+  # below).
   it "reports changes to every adapter metadata key the snapshot carries" do
     expect(transition("metadata.progress") { |s| s.deep_merge(metadata: { "progress" => 0.9 }) })
       .to eq({ "field" => "metadata.progress", "from" => 0.5, "to" => 0.9 })

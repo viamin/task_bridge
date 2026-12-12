@@ -246,17 +246,21 @@ module Outbox
       failure_log[key] || failure_log[key.to_sym]
     end
 
-    def service_identity
-      @service_identity ||= Base::Service.parse_service_name(service_name)
+    # The published identity of the run: the canonical service type and the
+    # service's instance. A service without a configured instance publishes
+    # the permanent `<service_type>:default` instance (#222 owner decision),
+    # the same identity the item, observation, mapping, and tombstone rows
+    # publish for the same service.
+    def published_identity
+      @published_identity ||= Outbox::SourceIdentity.for_service(service_name)
     end
 
     def service_type
-      service_identity[:class_name].to_s.underscore
+      published_identity.fetch(:service_type)
     end
 
     def service_instance
-      instance = service_identity[:instance_name].presence
-      instance ? "#{service_type}:#{instance}" : service_type
+      published_identity.fetch(:service_instance)
     end
   end
 end

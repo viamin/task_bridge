@@ -122,8 +122,8 @@ module Disappearance
       OutboxEntry.enqueue(
         record_kind: :observation,
         event_type: "deleted",
-        service_type: service_type_for(item),
-        service_instance: service.service_name,
+        service_type: published_identity.fetch(:service_type),
+        service_instance: published_identity.fetch(:service_instance),
         external_id: item.external_id,
         sync_collection_id: item.sync_collection_id,
         source_updated_at: item.source_updated_at,
@@ -148,8 +148,8 @@ module Disappearance
 
     def source_payload(item)
       {
-        "service_type" => service_type_for(item),
-        "service_instance" => service.service_name,
+        "service_type" => published_identity.fetch(:service_type),
+        "service_instance" => published_identity.fetch(:service_instance),
         "external_id" => item.external_id,
         "source_url" => item.source_url.presence || item.url
       }.compact
@@ -173,8 +173,13 @@ module Disappearance
       }.compact.merge(finding.detail || {})
     end
 
-    def service_type_for(item)
-      Base::Service.service_identifier_for(item.provider)
+    # The published identity of the service the tombstone belongs to: the
+    # canonical service type and the service's instance. A service without a
+    # configured instance publishes the permanent `<service_type>:default`
+    # instance (#222 owner decision), the same identity the observation rows
+    # publish for the same service.
+    def published_identity
+      @published_identity ||= Outbox::SourceIdentity.for_service(service.service_name)
     end
 
     def recorded_state_for(item)

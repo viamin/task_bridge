@@ -71,10 +71,12 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
       last_modified: Time.zone.parse("2026-09-01T10:00:00Z"),
       sync_collection: collection
     )
+    # The row keeps the identity it was configured with — an
+    # instance-qualified service name is the only value that separates two
+    # accounts of one provider, so the backfill has to retain it — but
+    # carries no observation provenance yet: the state an established
+    # deployment is in when it never recorded what it observed.
     item.update_columns(
-      source_service_name: nil,
-      source_service_instance: nil,
-      source_service_type: nil,
       source_external_id: nil,
       source_url: nil,
       source_created_at: nil,
@@ -310,8 +312,10 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
   # therefore leaves the adapter metadata fields blank (the stored row
   # carries no provider payload), and those contract-permitted values must
   # reach TaskBridge Web through the first real live observation of the
-  # item. The backfill itself stays a snapshot-only operation: it invents
-  # no observations, and it never publishes note content or internal row
+  # item — the owner's request for that eventual recovery of the permitted
+  # adapter metadata a baseline leaves blank is comment 7626494142. The
+  # backfill itself stays a snapshot-only operation: it invents no
+  # observations, and it never publishes note content or internal row
   # state.
   it "delivers adapter metadata the blank baseline omitted through the first live observation" do
     payload = JSON.parse(Rails.root.join("spec/fixtures/asana_task.json").read)

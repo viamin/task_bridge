@@ -16,6 +16,14 @@ module Outbox
       "omni_focus" => "omnifocus"
     }.freeze
 
+    # The permanent instance a service publishes when it has no configured
+    # instance name (#222 owner decision). It is the owner-selected stable,
+    # non-null placeholder every publishing path uses, so `service_instance`
+    # is never bare and the idempotency keys that embed it stay stable. It
+    # is a placeholder, not a discriminator: two unnamed deployments of the
+    # same provider publish the same value.
+    DEFAULT_INSTANCE = "default"
+
     module_function
 
     def for(item)
@@ -23,7 +31,7 @@ module Outbox
 
       {
         service_type:,
-        service_instance: [service_type, item.source_service_instance.presence].compact.join(":"),
+        service_instance: [service_type, published_instance(item)].compact.join(":"),
         external_id: item.source_external_id.presence || item.external_id,
         source_url: item.source_url.presence || item.url
       }
@@ -36,6 +44,19 @@ module Outbox
     # arrive as brand new on the first live sync.
     def for_backfill(item)
       self.for(item)
+    end
+
+    # The published identity of a service that publishes no item of its own
+    # (a sync-run summary): the same canonical service type and the same
+    # permanent default instance an unnamed item publishes.
+    def for_service(service_name)
+      parsed_service = Base::Service.parse_service_name(service_name)
+      service_type = canonical_class_type(parsed_service[:class_name])
+
+      {
+        service_type:,
+        service_instance: [service_type, parsed_service[:instance_name].presence || DEFAULT_INSTANCE].compact.join(":")
+      }
     end
 
     # The published item key for an identity: the canonical service
@@ -61,7 +82,7 @@ module Outbox
 
       [
         canonical_class_type(parsed_service[:class_name]),
-        parsed_service[:instance_name]&.underscore&.tr(" ", "_")
+        instance_qualifier(parsed_service[:instance_name])
       ].compact.join("_")
     end
 
@@ -75,6 +96,29 @@ module Outbox
     def canonical_class_type(class_name)
       identifier = class_name.to_s.underscore.tr(" ", "_")
       CANONICAL_SERVICE_TYPES.fetch(identifier, identifier)
+    end
+
+    # The instance an item publishes: the instance it captured, or the one
+    # its service name carries when the row predates the captured instance
+    # column, or the permanent default instance when it has neither. The
+    # fallback keeps the published identity consistent with the published
+    # item key, which derives its instance from the same service name.
+    def published_instance(item)
+      item.source_service_instance.presence ||
+        Base::Service.instance_name_for(item.service_name).presence ||
+        DEFAULT_INSTANCE
+    end
+
+    # The instance qualifier the published item key carries. The permanent
+    # default instance is a placeholder, not a discriminator: it qualifies the
+    # published `service_instance` (and the idempotency keys that embed it)
+    # but never forks the item key, so an unnamed service keeps publishing the
+    # item key its live rows already carry.
+    def instance_qualifier(instance_name)
+      return if instance_name.blank?
+      return if instance_name == DEFAULT_INSTANCE
+
+      instance_name.underscore.tr(" ", "_")
     end
   end
 end

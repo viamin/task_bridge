@@ -185,14 +185,20 @@ outbox rows or advance the diff baseline.
   contract-permitted metadata key the adapter's `normalized_metadata`
   supplies** (`metadata.section`, `metadata.section_gid`,
   `metadata.project_gid`, `metadata.progress`, …) — not only the
-  containment keys. The verified owner decision on #222 (comments
+  containment keys. The diff observes the union of the metadata keys both
+  snapshots carry, so a key only one of them has stays observable (a
+  baseline that serialized the key blank reports it once the source
+  supplies it). The verified owner decision on #222 (comments
   7334970352/7334982554) fixed the backfill shape that forces this: the
   backfill publishes baseline item snapshots only — no `snapshot_seen`
   rows — marked as baseline rather than presented as historical change
   events. A persisted-row baseline serializes the payload-read metadata
   keys blank and the backfill must not invent them, so the first live
   observation is the only path those values reach TaskBridge Web through:
-  no documented metadata key may be silently undiffed. Exactly one
+  no documented metadata key may be silently undiffed. That delivery is
+  the owner's request for the eventual recovery of the permitted adapter
+  metadata a baseline serialization leaves blank (#222 comment
+  7626494142). Exactly one
   documented key is excluded by name instead: GitHub `comments_count` is
   a derived count whose every change the GitHub activity path
   (`Github::ActivityEmitter`) already publishes as a `comment_added`
