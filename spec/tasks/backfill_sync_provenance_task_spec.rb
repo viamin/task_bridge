@@ -215,19 +215,33 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     # observation path uses for the same item (#222): TaskBridge Web
     # correlates rows by item_key, so a backfill-only scheme would orphan
     # every baseline and re-introduce each task as brand new on first sync.
-    # Unnamed services publish the permanent `<service_type>:default`
-    # instance (#222 owner decision), in the backfill exactly as live.
+    # A configured instance survives the backfill exactly as the live path
+    # retains it (`Asana:work` publishes `asana:work`, `GitHub:repo-1`
+    # publishes `github:repo-1`): replacing an available configured
+    # instance with the default would strip the only value that separates
+    # two accounts of one provider. The permanent `<service_type>:default`
+    # instance (#222 owner decision) is reserved for unnamed services.
     items_by_external_id = {
       "of-1" => omnifocus, "asana-1" => asana, "issue-1" => github, "google-1" => google_tasks
     }.transform_values(&:reload)
     expect(OutboxEntry.where(record_kind: "item")).to match_array(
       [
         have_attributes(service_type: "omnifocus", service_instance: "omnifocus:default", external_id: omnifocus.external_id),
-        have_attributes(service_type: "asana", service_instance: "asana:default", external_id: asana.external_id),
-        have_attributes(service_type: "github", service_instance: "github:default", external_id: github.external_id),
+        have_attributes(service_type: "asana", service_instance: "asana:work", external_id: asana.external_id),
+        have_attributes(service_type: "github", service_instance: "github:repo-1", external_id: github.external_id),
         have_attributes(service_type: "google_tasks", service_instance: "google_tasks:default", external_id: google_tasks.external_id)
       ]
     )
+    # The configured instance is not only published: the reloaded provenance
+    # retains it too — asserted after the rerun above — so a rerun keeps
+    # resolving the same identity instead of collapsing the item onto the
+    # default instance.
+    aggregate_failures do
+      expect(asana.reload.source_service_name).to eq("Asana:work")
+      expect(asana.source_service_instance).to eq("work")
+      expect(github.reload.source_service_name).to eq("GitHub:repo-1")
+      expect(github.source_service_instance).to eq("repo-1")
+    end
     OutboxEntry.where(record_kind: "item").each do |row|
       item = items_by_external_id.fetch(row.external_id)
       aggregate_failures do
