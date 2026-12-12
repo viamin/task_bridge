@@ -9,7 +9,7 @@ module Omnifocus
   #   * Today / Tomorrow         - the entire calendar day
   #   * This Week / Next Week    - Monday through Friday of that week
   #   * This Month / Next Month  - the entire calendar month
-  #   * Monday .. Friday         - the next occurrence of that weekday
+  #   * Monday .. Sunday         - the next occurrence of that weekday
   #   * "01 - January" .. "12 - December" - that month, this year or the next
   #
   # Tags outside that vocabulary are ordinary tags: they never produce a
@@ -24,7 +24,9 @@ module Omnifocus
       "Tuesday" => 2,
       "Wednesday" => 3,
       "Thursday" => 4,
-      "Friday" => 5
+      "Friday" => 5,
+      "Saturday" => 6,
+      "Sunday" => 0
     }.freeze
     # Month-of-year tag names mapped to their month number.
     MONTH_OF_YEAR_TAGS = {
@@ -44,10 +46,10 @@ module Omnifocus
     SUPPORTED_TAGS = (DAY_TAGS + WEEK_TAGS + MONTH_TAGS + WEEKDAY_TAGS.keys + MONTH_OF_YEAR_TAGS.keys).freeze
 
     # The supported date tags found on the task, in the order they appear.
-    attr_reader :tags
+    attr_reader :date_tags
 
     def initialize(tags:, now: Time.current)
-      @tags = Array(tags) & SUPPORTED_TAGS
+      @date_tags = Array(tags) & SUPPORTED_TAGS
       @now = now
       @window = resolve_window
     end
@@ -68,7 +70,7 @@ module Omnifocus
     # True when the supported date tags do not overlap. The task then syncs
     # without tag-derived dates and the conflict is reported.
     def conflict?
-      window.nil? && tags.size > 1
+      window.nil? && date_tags.size > 1
     end
 
     # The first and last instant of a scheduling window.
@@ -101,7 +103,7 @@ module Omnifocus
     # The intersection of the ranges of all supported date tags, or nil when
     # they do not overlap.
     def resolve_window
-      tags.map { |tag| window_for(tag) }.reduce { |combined, window| combined&.intersect(window) }
+      date_tags.map { |tag| window_for(tag) }.reduce { |combined, window| combined&.intersect(window) }
     end
 
     def window_for(tag)
