@@ -38,18 +38,45 @@ RSpec.describe Outbox::SourceIdentity do
     # Verified owner decision on #222 (comments 7334970352/7334982554): a
     # service configured without an instance name publishes the permanent
     # `<service_type>:default` instance — the minimum shape RDR #215 shows
-    # (`omnifocus:default`) — never the bare service name, which cannot
-    # distinguish two unnamed deployments of the same provider. The prior
-    # contract pinned the bare name; it is reversed here.
+    # (`omnifocus:default`) — never the bare service name. That default is
+    # the owner-selected stable, non-null instance: it keeps every
+    # publishing path emitting a populated `service_instance`. It is a
+    # placeholder, not a discriminator — unnamed deployments of the same
+    # provider all publish the same value, so only a configured instance
+    # name separates two accounts of one provider. The prior contract
+    # pinned the bare name; it is reversed here.
     it "qualifies an unnamed service with its permanent default instance" do
       item = asana_item("Asana")
       github_item = github_class.create!(title: "Buy milk", external_id: "issue-77", source_service_name: "Github")
 
       aggregate_failures do
         expect(described_class.for_backfill(item).fetch(:service_instance)).to eq("asana:default")
-        expect(described_class.for_backfill(item).fetch(:service_instance)).to include("default")
         expect(described_class.for_backfill(github_item).fetch(:service_instance)).to eq("github:default")
       end
+    end
+
+    # The default instance is a shared placeholder, not a per-deployment
+    # discriminator: every unnamed item of a provider resolves to the same
+    # value, so the identity shape provides no separation between unnamed
+    # deployments of that provider — only a configured instance name does.
+    it "resolves the same default instance for every unnamed item of a provider" do
+      first = asana_item("Asana")
+      second = asana_class.create!(title: "Buy bread", external_id: "asana-2", source_service_name: "Asana")
+
+      aggregate_failures do
+        expect(described_class.for_backfill(first).fetch(:service_instance)).to eq("asana:default")
+        expect(described_class.for_backfill(second).fetch(:service_instance)).to eq("asana:default")
+      end
+    end
+
+    # Non-null guarantee (docs/normalized-snapshot-field-support.md): a
+    # freshly constructed item that has not gone through
+    # `capture_source_identity` still publishes a populated instance, so
+    # consumers must never see a nil — or bare — `service_instance`.
+    it "populates the default instance before the item captures its source identity" do
+      item = asana_class.new(title: "Buy milk", external_id: "asana-3", source_service_name: "Asana")
+
+      expect(described_class.for(item).fetch(:service_instance)).to eq("asana:default")
     end
 
     # Stable keys (#222 owner decision): the default instance qualifies the

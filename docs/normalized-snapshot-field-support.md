@@ -116,16 +116,21 @@ followed by the captured instance segment when one exists (`asana:work`),
 and the permanent `<service_type>:default` instance otherwise
 (`asana:default`, `omnifocus:default` — the minimum shape RDR #215 shows),
 never the bare `service_type`. That default is the verified owner decision
-on #222 (comments 7334970352/7334982554): a bare service name cannot
-distinguish two unnamed deployments of the same provider, so an unnamed
-service publishes the same permanent `<service_type>:default` instance in
-every path that publishes identity — live items, observations, mappings,
-sync-run summaries, deletion tombstones, and the baseline backfill — and
-those keys stay stable across runs. The per-instance component therefore
-belongs only in `source.service_instance`, never in
-`source.service_type`. Like `item_key` and idempotency keys,
-`service_instance` is opaque: consumers must not parse it by splitting on
-`:` because segments may themselves contain colons.
+on #222 (comments 7334970352/7334982554): the owner-selected stable,
+non-null default instance, published by an unnamed service in every path
+that publishes identity — live items, observations, mappings, sync-run
+summaries, deletion tombstones, and the baseline backfill — so
+`service_instance` is always populated and those keys stay stable across
+runs. It is a placeholder, not a discriminator: it does not separate
+unnamed deployments of the same provider, because every one of them
+publishes the same `<service_type>:default` value. Distinguishing two
+accounts of one provider requires configuring a distinct instance name
+for each (`asana:work`, `asana:personal`); the identity shape alone
+provides no such separation. The per-instance component therefore belongs
+only in `source.service_instance`, never in `source.service_type`. Like
+`item_key` and idempotency keys, `service_instance` is opaque: consumers
+must not parse it by splitting on `:` because segments may themselves
+contain colons.
 
 `item_key` is published under the same canonical spelling: it carries the
 canonical service identifier — the `source.service_type` plus the
