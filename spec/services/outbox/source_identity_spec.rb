@@ -113,6 +113,22 @@ RSpec.describe Outbox::SourceIdentity do
       expect(described_class.for_backfill(item))
         .to include(service_type: "github", service_instance: "github:repo-1")
     end
+
+    # The published item key is the correlation key TaskBridge Web matches
+    # rows by, so a row stored with a legacy spelling of its service name must
+    # publish the key a canonically spelled row publishes — otherwise TaskBridge
+    # Web treats the two spellings of one item as unrelated items.
+    it "publishes the same canonical item key for legacy and canonical spellings" do
+      legacy_item = github_class.create!(title: "Buy milk", external_id: "issue-1", source_service_name: "GitHub:repo-1")
+      canonical_item = github_class.create!(title: "Buy milk", external_id: "issue-1", source_service_name: "Github:repo-1")
+
+      aggregate_failures do
+        expect(legacy_item.item_key).to eq("github_repo_1:issue-1")
+        expect(canonical_item.item_key).to eq("github_repo_1:issue-1")
+        expect(described_class.item_key(described_class.for_backfill(legacy_item))).to eq("github_repo_1:issue-1")
+        expect(described_class.item_key(described_class.for_backfill(canonical_item))).to eq("github_repo_1:issue-1")
+      end
+    end
   end
 
   describe ".canonical_service_type" do

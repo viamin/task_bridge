@@ -25,15 +25,35 @@ RSpec.describe SyncBackfill::Baseline do
       end
     end)
   end
+  # A row written by an older deployment, whose service name still carries
+  # the legacy double-camel spelling.
+  let(:legacy_item_class) do
+    stub_const("SyncBackfillBaselineSpecLegacyItem", Class.new(Base::SyncItem) do
+      def self.attribute_map
+        {}
+      end
 
-  before { item_class }
+      def provider
+        "GitHub"
+      end
 
-  def existing_item(external_id:, service_name: "Asana")
+      def external_data
+        {}
+      end
+    end)
+  end
+
+  before do
+    item_class
+    legacy_item_class
+  end
+
+  def existing_item(external_id:, service_name: "Asana", klass: item_class)
     # Created under travel so the item carries the observation provenance an
     # established deployment already holds (#222): a recorded
     # first/last_observed_at that predates the backfill run.
     travel_to(observed_at) do
-      item_class.create!(
+      klass.create!(
         source_service_name: service_name,
         title: "Existing #{external_id}",
         external_id:,
@@ -119,6 +139,24 @@ RSpec.describe SyncBackfill::Baseline do
 
       expect(OutboxEntry.where(record_kind: "item").pluck(:external_id)).to eq(["asana-1"])
       expect(unidentified.reload.last_snapshot).to be_nil
+    end
+
+    # TaskBridge Web correlates rows by the published item key, so a row
+    # stored with a legacy spelling of its service name must publish the
+    # canonical key a canonically spelled row publishes — otherwise Web
+    # treats the two spellings of one item as unrelated items.
+    it "publishes the canonical item key for a row stored with a legacy service spelling" do
+      legacy_item = existing_item(external_id: "issue-1", service_name: "GitHub:repo-1", klass: legacy_item_class)
+
+      described_class.run!(backfilled_at:)
+
+      row = OutboxEntry.find_by(record_kind: "item")
+      aggregate_failures do
+        expect(row.payload.fetch("item_key")).to eq("github_repo_1:issue-1")
+        expect(row.payload.fetch("item_key")).to eq(legacy_item.item_key)
+        expect(row.service_type).to eq("github")
+        expect(row.service_instance).to eq("github:repo-1")
+      end
     end
 
     it "publishes no second baseline when the backfill is rerun" do

@@ -712,6 +712,30 @@ RSpec.describe "Base::SyncItem", :full_options do
     end
   end
 
+  # The published item key is the correlation key TaskBridge Web matches rows
+  # by, so a row stored with a legacy spelling of its service name publishes
+  # the key a canonically spelled row publishes — otherwise TaskBridge Web
+  # treats the two spellings of one item as unrelated items.
+  describe "#item_key" do
+    it "publishes the canonical key for a row stored with a legacy service spelling" do
+      legacy_item = omnifocus_item_class.create!(
+        title: "Buy milk",
+        external_id: "of-legacy",
+        source_service_name: "OmniFocus"
+      )
+      canonical_item = omnifocus_item_class.create!(
+        title: "Buy milk",
+        external_id: "of-canonical",
+        source_service_name: "Omnifocus"
+      )
+
+      aggregate_failures do
+        expect(legacy_item.item_key).to eq("omnifocus:of-legacy")
+        expect(canonical_item.item_key).to eq("omnifocus:of-canonical")
+      end
+    end
+  end
+
   describe "multiple service instances" do
     it "keeps item service identity local when thread-global options change later" do
       item = asana_item_class.new(
