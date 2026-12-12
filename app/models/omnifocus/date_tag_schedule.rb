@@ -56,9 +56,13 @@ module Omnifocus
     # The supported date tags found on the task, in the order they appear.
     attr_reader :date_tags
 
+    # The range each supported date tag resolves to, keyed by tag.
+    attr_reader :windows
+
     def initialize(tags:, now: Time.current)
       @date_tags = Array(tags) & SUPPORTED_TAGS
       @now = now
+      @windows = date_tags.to_h { |tag| [tag, window_for(tag)] }
       @window = resolve_window
     end
 
@@ -81,6 +85,13 @@ module Omnifocus
       window.nil? && date_tags.size > 1
     end
 
+    # The range each supported date tag resolves to, described for the
+    # conflict report, e.g.
+    # "Today (2026-04-08 00:00:00.000000..2026-04-08 23:59:59.999999)".
+    def range_descriptions
+      windows.map { |tag, window| "#{tag} (#{window})" }
+    end
+
     # The first and last instant of a scheduling window.
     class Window
       attr_reader :start, :finish
@@ -98,6 +109,13 @@ module Omnifocus
 
         Window.new(overlapping_start, overlapping_finish)
       end
+
+      # The window as a readable range, e.g.
+      # "2026-04-13 00:00:00.000000..2026-04-17 23:59:59.999999".
+      def to_s
+        time_format = "%F %T.%6N"
+        "#{start.strftime(time_format)}..#{finish.strftime(time_format)}"
+      end
     end
 
     private
@@ -112,7 +130,7 @@ module Omnifocus
     # The intersection of the ranges of all supported date tags, or nil when
     # they do not overlap.
     def resolve_window
-      date_tags.map { |tag| window_for(tag) }.reduce { |combined, window| combined&.intersect(window) }
+      windows.values.reduce { |combined, window| combined&.intersect(window) }
     end
 
     # The window of a single supported date tag.
