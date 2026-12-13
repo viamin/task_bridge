@@ -89,13 +89,20 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     item
   end
 
-  def expect_no_external_provider_writes
+  # The documented operator contract (docs/taskbridge-web-backfill.md) is
+  # stronger than "no writes": the backfill "only reads local TaskBridge
+  # data" and "never calls" an external provider. Provider reads ride the
+  # same HTTP verbs as writes (`Github::Service` fetches issues with
+  # `HTTParty.get`), so every verb is prohibited — a backfill that fetched
+  # the source instead of the persisted row would fail here.
+  def expect_no_external_provider_calls
     expect_any_instance_of(Omnifocus::Service).not_to receive(:add_item)
     expect_any_instance_of(Omnifocus::Service).not_to receive(:update_item)
     expect_any_instance_of(Asana::Service).not_to receive(:add_item)
     expect_any_instance_of(Asana::Service).not_to receive(:update_item)
     expect_any_instance_of(GoogleTasks::Service).not_to receive(:add_item)
     expect_any_instance_of(GoogleTasks::Service).not_to receive(:update_item)
+    expect(HTTParty).not_to receive(:get)
     expect(HTTParty).not_to receive(:post)
     expect(HTTParty).not_to receive(:put)
     expect(HTTParty).not_to receive(:patch)
@@ -203,7 +210,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     expect_any_instance_of(Asana::Task).to receive(:normalized_metadata).and_call_original
     expect_any_instance_of(Github::Issue).to receive(:normalized_metadata).and_call_original
     expect_any_instance_of(GoogleTasks::Task).to receive(:normalized_metadata).and_call_original
-    expect_no_external_provider_writes
+    expect_no_external_provider_calls
 
     travel_to(Time.zone.parse("2026-10-01T12:00:00Z")) do
       task.invoke
