@@ -213,20 +213,23 @@ module Omnifocus
       self.due_date = explicit_due_date || schedule.finish
     end
 
-    # The defer date the OmniFocus task carries, if any.
+    # The defer date the OmniFocus task carries, if any. The superclass read
+    # the task's defer_date property into start_date before this ran, so the
+    # column still holds the task's own date here.
     def explicit_start_date
       start_date
     end
 
-    # The due date the OmniFocus task carries, if any.
+    # The due date the OmniFocus task carries, if any. The due date is not
+    # part of the external attribute map, so it is read from the task here.
     def explicit_due_date
       read_external_attribute(omnifocus_task, :due_date)
     end
 
     def report_date_tag_conflict(schedule)
-      ranges = schedule.range_descriptions.join(" and ")
+      tags = schedule.range_descriptions.join(" and ")
       task_label = [title.presence, external_id].compact.join(" ")
-      warn "[Omnifocus] Date tag conflict on task #{task_label}: the date tag ranges #{ranges} do not overlap; syncing without tag-derived dates"
+      warn "[Omnifocus] Date tag conflict on task #{task_label}: the date tags #{tags} do not overlap; syncing without tag-derived dates"
     end
   end
 end
