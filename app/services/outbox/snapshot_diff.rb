@@ -33,7 +33,7 @@ module Outbox
     # `normalized_metadata` supplies is a contract-permitted source fact, so
     # the first live observation after a backfill delivers the values the
     # backfill's payload-blank baseline left out (the owner's request for
-    # eventual recovery of permitted adapter metadata, #222 comment
+    # eventual recovery of permitted adapter metadata, PR #256 comment
     # 7626494142). The named exclusions are volatile counts another
     # publication path already delivers per event, so diffing them would
     # republish the same source fact under a second key shape.
