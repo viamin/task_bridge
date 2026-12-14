@@ -86,8 +86,8 @@ and that setting does not exist yet. When it lands it will surface as
 - The resolved dates are the item's defer and due dates, so the snapshot
   publishes them like the dates the task carries itself. They reach the
   targets that support the corresponding field: Reclaim `snoozeUntil` and
-  `due`, and Asana `due_on` (Asana does not write a start date, so it
-  receives the due date only).
+  `due`, Google Tasks `due` (date only), and Asana `due_on` (Asana does not
+  write a start date, so it receives the due date only).
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common

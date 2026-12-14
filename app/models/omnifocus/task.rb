@@ -226,8 +226,11 @@ module Omnifocus
       read_external_attribute(omnifocus_task, :due_date)
     end
 
+    # The conflicting date tags and the ranges they resolve to. The list is
+    # written as a sentence so that a task with more than two conflicting
+    # tags still reads as a list.
     def report_date_tag_conflict(schedule)
-      described_tags = schedule.range_descriptions.join(" and ")
+      described_tags = schedule.range_descriptions.to_sentence
       task_label = task_label_for_report
       warn "[Omnifocus] Date tag conflict on task #{task_label}: the date tags #{described_tags} do not overlap; syncing without tag-derived dates"
     end
