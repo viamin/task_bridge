@@ -93,7 +93,7 @@ module Omnifocus
     # conflict report, e.g.
     # "Today (2026-04-08 00:00:00.000000..2026-04-08 23:59:59.999999)".
     def range_descriptions
-      windows.map { |tag, window| "#{tag} (#{window})" }
+      windows.map { |tag, tag_window| "#{tag} (#{tag_window})" }
     end
 
     # The first and last instant of a scheduling window.
@@ -134,7 +134,7 @@ module Omnifocus
     # The intersection of the ranges of all supported date tags, or nil when
     # they do not overlap.
     def resolve_window
-      windows.values.reduce { |combined, window| combined&.intersect(window) }
+      windows.values.reduce { |combined, next_window| combined&.intersect(next_window) }
     end
 
     # The window of a single supported date tag.

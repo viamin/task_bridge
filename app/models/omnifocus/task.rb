@@ -228,8 +228,15 @@ module Omnifocus
 
     def report_date_tag_conflict(schedule)
       described_tags = schedule.range_descriptions.join(" and ")
-      task_label = [title.presence, external_id.presence].compact.join(" ").presence || "unknown task"
+      task_label = task_label_for_report
       warn "[Omnifocus] Date tag conflict on task #{task_label}: the date tags #{described_tags} do not overlap; syncing without tag-derived dates"
+    end
+
+    # The title and the external id identify the task the report is about.
+    # The whitespace is squashed so a title that spans several lines cannot
+    # split the report across several log lines.
+    def task_label_for_report
+      [title.presence&.squish, external_id.presence&.squish].compact.join(" ").presence || "unknown task"
     end
   end
 end
