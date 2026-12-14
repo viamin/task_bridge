@@ -90,9 +90,9 @@ resolved by the verified owner decision on #222 (2026-12-02, comments
 membership rows for memberships TaskBridge holds at `confirmed` or
 `inferred` confidence and withholds the `tentative` ones, so a backfill
 never presents an unverified pairing as fact. A withheld membership is
-never published and therefore cannot be reviewed Web-side; it stays
-identifiable locally through its collection's `mapping_confidence` and
-`mapping_method` labels, which is where a manual cleanup finds it.
+never published and therefore cannot be reviewed Web-side; the dry-run
+summary reports withheld counts by confidence, and its collection's local
+`mapping_confidence` and `mapping_method` labels support manual cleanup.
 
 ## Acceptance criteria
 
