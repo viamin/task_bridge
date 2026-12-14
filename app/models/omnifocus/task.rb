@@ -236,10 +236,15 @@ module Omnifocus
     end
 
     # The title and the external id identify the task the report is about.
-    # The whitespace is squashed so a title that spans several lines cannot
-    # split the report across several log lines.
+    # The title is quoted so that a multi-word title cannot be read as part
+    # of the id, and the whitespace is squashed so a title that spans
+    # several lines cannot split the report across several log lines.
     def task_label_for_report
-      [title.presence&.squish, external_id.presence&.squish].compact.join(" ").presence || "unknown task"
+      task_title = title.presence&.squish
+      task_id = external_id.presence&.squish
+      return "unknown task" if task_title.blank? && task_id.blank?
+
+      [task_title&.inspect, task_id].compact.join(" ")
     end
   end
 end
