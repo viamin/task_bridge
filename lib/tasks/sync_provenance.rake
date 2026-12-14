@@ -15,11 +15,17 @@ namespace :task_bridge do
     # is invoked programmatically).
     separator_index = ARGV.index("--")
     arguments = separator_index ? ARGV[(separator_index + 1)..] : []
+    pretend = false
     OptionParser.new do |parser|
-      parser.on("-x", "--pretend", "Preview the backfill without making changes") { overrides[:pretend] = true }
+      parser.on("-x", "--pretend", "Preview the backfill without making changes") { pretend = true }
     end.parse!(arguments)
+    # This task's own flag decides whether it previews. An ambient `pretend`
+    # option inherited from another task in the same process must neither
+    # turn the backfill into a silent no-op (every outbox row would be
+    # skipped) nor make it preview when the operator asked for the backfill.
+    overrides[:pretend] = pretend
     self.options = overrides
-    if options[:pretend]
+    if pretend
       SyncBackfill::Preview.run!
     else
       SyncBackfill::SourceProvenance.run!

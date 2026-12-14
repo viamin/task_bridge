@@ -198,14 +198,15 @@ outbox rows or advance the diff baseline.
   no documented metadata key may be silently undiffed. That delivery is
   the owner's request for the eventual recovery of the permitted adapter
   metadata a baseline serialization leaves blank (#222 comment
-  7626494142). Exactly one
-  documented key is excluded by name instead: GitHub `comments_count` is
-  a derived count whose every change the GitHub activity path
-  (`Github::ActivityEmitter`) already publishes as a `comment_added`
-  observation keyed by the stable event ID, so diffing the count would
-  republish the same source fact under a second key shape. Other
-  volatile, derived, identity, and provenance-only fields are likewise
-  excluded, so re-observation without a real change emits nothing.
+  7626494142). The exclusion list within `metadata` holds exactly one
+  documented key: GitHub `comments_count` is a derived count whose every
+  change the GitHub activity path (`Github::ActivityEmitter`) already
+  publishes as a `comment_added` observation keyed by the stable event ID,
+  so diffing the count would republish the same source fact under a second
+  key shape. Every other documented adapter metadata key is diffed. The
+  top-level snapshot fields that stay out of the diff are the identity,
+  provenance-only, and mapping-owned ones the observed-field list does not
+  name, so re-observation without a real change emits nothing.
 - **Created representations** (`Base::Service#persist_created_sync_data_for`):
   a cross-service representation created by sync emits its `snapshot_seen`
   row with `provenance.detected_by: created_by_sync` unless its own refresh
