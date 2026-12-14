@@ -91,7 +91,7 @@ module Omnifocus
 
     # The range each supported date tag resolves to, described for the
     # conflict report, e.g.
-    # "Today (2026-04-08 00:00:00.000000..2026-04-08 23:59:59.999999)".
+    # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)".
     def range_descriptions
       windows.map { |tag, tag_window| "#{tag} (#{tag_window})" }
     end
@@ -115,9 +115,11 @@ module Omnifocus
       end
 
       # The window as a readable range, e.g.
-      # "2026-04-13 00:00:00.000000..2026-04-17 23:59:59.999999".
+      # "2026-04-13 00:00:00.000000 UTC..2026-04-17 23:59:59.999999 UTC".
+      # The time zone is part of the range: the window is a range of
+      # instants, and without the zone the report cannot be read.
       def to_s
-        time_format = "%F %T.%6N"
+        time_format = "%F %T.%6N %Z"
         "#{start.strftime(time_format)}..#{finish.strftime(time_format)}"
       end
     end
