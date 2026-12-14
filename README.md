@@ -37,6 +37,8 @@ If you forget to add a task for a service, strange things might happen, like dup
 
 An OmniFocus task can carry a date tag, and TaskBridge resolves it into a scheduling window (a defer date and a due date) for the services it syncs the task to, such as Reclaim and Asana. The supported tags are `Today`, `Tomorrow`, `This Week` and `Next Week` (Monday through Friday), `This Month` and `Next Month`, the weekday names `Monday` through `Sunday`, and the month tags `01 - January` through `12 - December`.
 
+A window is a calendar range in TaskBridge's time zone: it starts at midnight on the first day of the range and ends at the last instant of its last day, so a `Next Week` tag schedules the task from Monday 00:00:00 through Friday 23:59:59. These are calendar ranges rather than rolling windows, and they are resolved again on every sync, so `Today` always means the current day and `Next Week` always means the coming Monday through Friday.
+
 A defer date or a due date that the task already carries always wins; a date tag only fills in the date the task is missing. When a task carries several date tags, they resolve to the overlapping part of their ranges. When those ranges do not overlap, TaskBridge reports the conflict, syncs the task without the tag-derived dates, and keeps the tags and the dates the task already had. Date-like tags outside the list above, such as `This Weekend`, `This Quarter`, `This Year` or `Someday`, stay ordinary tags and never change the dates. See [docs/omnifocus-date-tags.md](docs/omnifocus-date-tags.md) for the full contract.
 
 ## Github Setup

@@ -64,9 +64,9 @@ module Omnifocus
     attr_reader :windows
 
     def initialize(tags:, now: Time.current)
-      @date_tags = Array(tags) & SUPPORTED_TAGS
+      @date_tags = (Array(tags) & SUPPORTED_TAGS).freeze
       @now = now
-      @windows = date_tags.to_h { |tag| [tag, window_for(tag)] }
+      @windows = date_tags.to_h { |tag| [tag, window_for(tag)] }.freeze
       @window = resolve_window
     end
 
