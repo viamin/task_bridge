@@ -94,19 +94,39 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
   # data" and "never calls" an external provider. Provider reads ride the
   # same HTTP verbs as writes (`Github::Service` fetches issues with
   # `HTTParty.get`), so every verb is prohibited — a backfill that fetched
-  # the source instead of the persisted row would fail here.
+  # the source instead of the persisted row would fail here. Every provider
+  # service is guarded on its write entry points as well, so a backfill that
+  # pushed a task back to a provider fails no matter which service it used —
+  # including the ones that write through AppleScript rather than HTTP.
   def expect_no_external_provider_calls
-    expect_any_instance_of(Omnifocus::Service).not_to receive(:add_item)
-    expect_any_instance_of(Omnifocus::Service).not_to receive(:update_item)
-    expect_any_instance_of(Asana::Service).not_to receive(:add_item)
-    expect_any_instance_of(Asana::Service).not_to receive(:update_item)
-    expect_any_instance_of(GoogleTasks::Service).not_to receive(:add_item)
-    expect_any_instance_of(GoogleTasks::Service).not_to receive(:update_item)
+    provider_write_methods.each do |service_class, methods|
+      methods.each do |method|
+        expect_any_instance_of(service_class).not_to receive(method)
+      end
+    end
     expect(HTTParty).not_to receive(:get)
     expect(HTTParty).not_to receive(:post)
     expect(HTTParty).not_to receive(:put)
     expect(HTTParty).not_to receive(:patch)
     expect(HTTParty).not_to receive(:delete)
+    # The OmniFocus web client reads the local OmniFocus app over
+    # `Net::HTTP` rather than through `HTTParty`, so the transport itself is
+    # guarded: the backfill reads the persisted row, never the source.
+    expect_any_instance_of(Net::HTTP).not_to receive(:request)
+  end
+
+  # The write entry points of every provider service: the ones that create
+  # or update a task at its source, and the ones that delete or rewrite a
+  # note at its source.
+  def provider_write_methods
+    {
+      Asana::Service => %i[add_item update_item patch_item],
+      GoogleKeep::Service => %i[delete_keep_note! delete_replaced_keep_note! rebuild_keep_note!],
+      GoogleTasks::Service => %i[add_item update_item patch_item],
+      Omnifocus::Service => %i[add_item update_item],
+      Reclaim::Service => %i[add_item update_item patch_item],
+      Reminders::Service => %i[add_item update_item]
+    }
   end
 
   it "backfills explicit source and mapping provenance idempotently" do
@@ -312,6 +332,56 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     end
   end
 
+  # The divergence the review verified end to end: for a service configured
+  # without an instance name, the backfilled baseline published
+  # `service_instance: "asana:default"` with `item_key:
+  # "asana:default:asana-123"` while the live observation published
+  # `service_instance: "asana"` with `item_key: "asana:asana-123"`. TaskBridge
+  # Web correlates rows by item key, so it saw two unrelated items: the
+  # baseline was orphaned and every task still arrived as brand new on the
+  # first live sync — exactly what #222 is meant to prevent. The permanent
+  # default instance qualifies the published identity without forking the
+  # published item key, so the baseline and the live row agree on both.
+  it "correlates a backfilled baseline with the live observation of an unnamed service" do
+    item_class = stub_const("BackfillUnnamedCorrelationItem", Class.new(Base::SyncItem) do
+      def self.attribute_map
+        {}
+      end
+
+      def provider
+        "Asana"
+      end
+
+      # The payload the provider returns once publication is enabled and the
+      # hourly sync refreshes this item.
+      def external_data
+        {
+          "id" => "asana-unnamed",
+          "title" => "Refreshed by the live sync",
+          "notes" => "Existing notes",
+          "updated_at" => "2026-10-02T09:00:00Z"
+        }
+      end
+    end)
+    item = existing_item(item_class, external_id: "asana-unnamed", service_name: "Asana")
+
+    travel_to(Time.zone.parse("2026-10-01T12:00:00Z")) { task.invoke }
+    baseline = OutboxEntry.find_by(record_kind: "item")
+    expect(baseline).to be_present
+
+    travel_to(Time.zone.parse("2026-10-02T10:00:00Z")) { item.reload.refresh_from_external! }
+
+    observation = OutboxEntry.find_by(record_kind: "observation")
+    expect(observation).to be_present
+    aggregate_failures do
+      expect(baseline).to have_attributes(service_type: "asana", service_instance: "asana:default")
+      expect(observation).to have_attributes(service_type: "asana", service_instance: "asana:default")
+      expect(baseline.payload.fetch("item_key")).to eq("asana:asana-unnamed")
+      expect(baseline.payload.fetch("item_key")).to eq(observation.payload.fetch("item_key"))
+      expect(baseline.payload.fetch("source")).to eq(observation.payload.fetch("source"))
+    end
+  end
+
   # The verified owner decision on #222 (comments 7334970352/7334982554)
   # fixed the backfill shape: baseline item snapshots only — no
   # `snapshot_seen` rows — marked as baseline rather than presented as
@@ -320,7 +390,7 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
   # carries no provider payload), and those contract-permitted values must
   # reach TaskBridge Web through the first real live observation of the
   # item — the owner's request for that eventual recovery of the permitted
-  # adapter metadata a baseline leaves blank is comment 7626494142. The
+  # adapter metadata a baseline leaves blank is PR #256 comment 7626494142. The
   # backfill itself stays a snapshot-only operation: it invents no
   # observations, and it never publishes note content or internal row
   # state.
@@ -695,6 +765,9 @@ RSpec.describe "task_bridge:backfill_sync_provenance task", :full_options do
     end
 
     expect(Thread.current[:global_options]).to be_nil
+    # The documented dry run "makes no database or external-source changes",
+    # so the preview path must not reach a provider either.
+    expect_no_external_provider_calls
 
     aggregate_failures do
       expect { invoke_task("task_bridge:backfill_sync_provenance", "--", "--pretend") }.to output(

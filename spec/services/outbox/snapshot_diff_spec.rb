@@ -111,7 +111,7 @@ RSpec.describe Outbox::SnapshotDiff do
   # must not invent it, so the first live observation is the only path
   # those values reach TaskBridge Web through. That delivery is the owner's
   # request for the eventual recovery of the permitted adapter metadata a
-  # baseline serialization leaves blank (#222 comment 7626494142).
+  # baseline serialization leaves blank (PR #256 comment 7626494142).
   # Contract-permitted adapter metadata — every key an adapter's
   # `normalized_metadata` supplies, such as Instapaper's `progress` or
   # Asana's `section_gid` — is therefore an observed field, with one named

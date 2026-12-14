@@ -197,7 +197,7 @@ outbox rows or advance the diff baseline.
   observation is the only path those values reach TaskBridge Web through:
   no documented metadata key may be silently undiffed. That delivery is
   the owner's request for the eventual recovery of the permitted adapter
-  metadata a baseline serialization leaves blank (#222 comment
+  metadata a baseline serialization leaves blank (PR #256 comment
   7626494142). The exclusion list within `metadata` holds exactly one
   documented key: GitHub `comments_count` is a derived count whose every
   change the GitHub activity path (`Github::ActivityEmitter`) already

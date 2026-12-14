@@ -128,6 +128,24 @@ RSpec.describe SyncBackfill::Preview do
       ).to_stdout
     end
 
+    # The operator-facing example the backfill guide documents
+    # (docs/taskbridge-web-backfill.md): one confirmed mapping and two
+    # withheld tentative memberships preview as `mappings: confirmed=1;
+    # withheld: tentative=2`. The guide quotes that report, so the example
+    # it quotes has to be the report the preview actually prints.
+    it "previews the documented confirmed-and-withheld example" do
+      confirmed = SyncCollection.create!(title: "Confirmed", mapping_method: "source_sync_id", mapping_confidence: "high")
+      first_tentative = SyncCollection.create!(title: "First tentative", mapping_method: "title_fallback", mapping_confidence: "low")
+      second_tentative = SyncCollection.create!(title: "Second tentative", mapping_method: "title_fallback", mapping_confidence: "low")
+      member_in(confirmed, external_id: "asana-1")
+      member_in(first_tentative, external_id: "asana-2")
+      member_in(second_tentative, external_id: "asana-3")
+
+      expect { described_class.run! }.to output(
+        "Backfill dry run: items: asana=3; mappings: confirmed=1; withheld: tentative=2; skipped: none\n"
+      ).to_stdout
+    end
+
     # A collection whose confidence the provenance backfill is about to infer
     # as `low` (one member, no stored label) is withheld too, and the preview
     # must report it exactly as the backfill will treat it.
