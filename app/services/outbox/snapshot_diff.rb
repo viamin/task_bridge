@@ -29,15 +29,22 @@ module Outbox
       sub_item_keys
     ].freeze
 
-    # Containment/classification facts adapters keep in `metadata` today.
-    OBSERVED_METADATA_FIELDS = %w[folder list list_id section].freeze
+    # Adapter metadata is observed as a whole: every key an adapter's
+    # `normalized_metadata` supplies is a contract-permitted source fact, so
+    # the first live observation after a backfill delivers the values the
+    # backfill's payload-blank baseline left out (the owner's request for
+    # eventual recovery of permitted adapter metadata, PR #256 comment
+    # 7626494142). The named exclusions are volatile counts another
+    # publication path already delivers per event, so diffing them would
+    # republish the same source fact under a second key shape.
+    EXCLUDED_METADATA_FIELDS = %w[comments_count].freeze
 
     def self.transitions(previous_snapshot, new_snapshot)
       return [] if previous_snapshot.blank? || new_snapshot.blank?
 
       previous = previous_snapshot.deep_stringify_keys
       current = new_snapshot.deep_stringify_keys
-      observed_field_names.filter_map do |field|
+      observed_field_names(previous, current).filter_map do |field|
         from = normalize(field_value(previous, field))
         to = normalize(field_value(current, field))
         next if from == to
@@ -46,8 +53,23 @@ module Outbox
       end
     end
 
-    def self.observed_field_names
-      OBSERVED_FIELDS + OBSERVED_METADATA_FIELDS.map { |field| "metadata.#{field}" }
+    # The observed field names for a pair of snapshots: the common fields plus
+    # every metadata key either snapshot carries. The union keeps a key that
+    # only one side has observable, so a baseline that serialized the key
+    # blank reports it as a transition once the source supplies it.
+    def self.observed_field_names(previous_snapshot, new_snapshot)
+      OBSERVED_FIELDS + observed_metadata_fields(previous_snapshot, new_snapshot).map { |field| "metadata.#{field}" }
+    end
+
+    def self.observed_metadata_fields(previous_snapshot, new_snapshot)
+      (metadata_fields(previous_snapshot) | metadata_fields(new_snapshot)) - EXCLUDED_METADATA_FIELDS
+    end
+
+    def self.metadata_fields(snapshot)
+      metadata = snapshot["metadata"]
+      return [] unless metadata.is_a?(Hash)
+
+      metadata.keys.map(&:to_s)
     end
 
     class << self

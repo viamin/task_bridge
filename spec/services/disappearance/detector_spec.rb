@@ -114,13 +114,18 @@ RSpec.describe Disappearance::Detector do
       expect(entry.payload["disappearance_state"]).to eq("source_deleted")
       expect(entry.payload["is_deleted"]).to be(true)
       expect(entry.payload["item_key"]).to eq(missing_item.item_key)
+      # #222 owner decision: a tombstone for an unnamed service publishes the
+      # permanent `<service_type>:default` instance (RDR #215's tombstone
+      # example: `omnifocus:default`) — the same identity the observation and
+      # mapping emitters publish — never the bare service name.
       expect(entry.payload["source"]).to match(
         hash_including(
           "service_type" => "detector_service",
-          "service_instance" => service.service_name,
+          "service_instance" => "detector_service:default",
           "external_id" => "det-missing"
         )
       )
+      expect(entry).to have_attributes(service_type: "detector_service", service_instance: "detector_service:default")
     end
 
     it "preserves the local row and records the marker instead of deleting" do

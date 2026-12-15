@@ -56,6 +56,9 @@ bundle exec rspec spec/services/outbox/web_publisher/task_bridge_web_contract_sp
 - The pact file is rewritten from the run's verified interactions
   (`pactfile_write_mode: overwrite`). Run the **whole file**, not
   `--example` subsets, before committing it.
+- Pact writes interactions alphabetically by description. `order: :defined` on
+  the contract spec's `RSpec.describe` controls RSpec execution order only; it
+  does not control the committed pact file's interaction ordering.
 - CI runs it with the rest of the suite (`bundle exec rspec --tag ~no_ci`).
 - Mock-service logs land in `log/` (gitignored).
 

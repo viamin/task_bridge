@@ -118,12 +118,15 @@ RSpec.describe "Outbox::SyncRunEmitter sync-run summary rows" do
     expect(OutboxEntry.find_by(record_kind: "sync_run").payload["items_synced"]).to eq(0)
   end
 
-  it "uses the bare service family when the service has no instance name" do
+  # #222 owner decision: a service without an instance name publishes the
+  # permanent `<service_type>:default` instance on its live sync-run summary,
+  # matching the identity the item/observation/mapping rows publish.
+  it "qualifies an unnamed service with its permanent default instance" do
     emit(service_name: "Asana")
 
     row = OutboxEntry.find_by(record_kind: "sync_run")
-    expect(row).to have_attributes(service_type: "asana", service_instance: "asana")
-    expect(row.idempotency_key).to eq("tb:v1:sync_run:asana:sync-run-20261005T100000Z-asana")
+    expect(row).to have_attributes(service_type: "asana", service_instance: "asana:default")
+    expect(row.idempotency_key).to eq("tb:v1:sync_run:asana:default:sync-run-20261005T100000Z-asana")
   end
 
   it "keeps distinct run IDs for starts within the same second" do
