@@ -214,8 +214,9 @@ module Omnifocus
     end
 
     # The defer date the OmniFocus task carries, if any. The superclass read
-    # the task's defer_date property into start_date before this ran, so the
-    # column still holds the task's own date here.
+    # the task's own defer_date property into the column before this ran, so
+    # the column holds the task's own date here - never a date that an
+    # earlier run derived from a tag.
     def explicit_start_date
       start_date
     end

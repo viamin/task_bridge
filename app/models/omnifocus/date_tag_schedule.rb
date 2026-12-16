@@ -1,74 +1,18 @@
 # frozen_string_literal: true
 
 module Omnifocus
-  # Resolves the supported OmniFocus date tags into a scheduling window.
+  # The scheduling window that the date tags of a task resolve to.
   #
-  # The vocabulary and the resolution rules come from the owner decisions
-  # recorded on issue #107 (see docs/omnifocus-date-tags.md):
-  #
-  #   * Today / Tomorrow         - the entire calendar day
-  #   * This Week / Next Week    - Monday through Friday of that week
-  #   * This Month / Next Month  - the entire calendar month
-  #   * Monday .. Sunday         - the next occurrence of that weekday
-  #   * "01 - January" .. "12 - December" - that month, this year or the next
-  #
-  # Tags outside that vocabulary are ordinary tags: they never produce a
-  # scheduling window and never trigger a conflict.
-  #
-  # The vocabulary and the rules that resolve it live in one class on purpose:
-  # a supported tag and the window it resolves to must not be able to drift
-  # apart. Turning calendar dates into ranges of instants is a separate
-  # concern and lives in DateTagCalendar.
+  # A task can carry several supported date tags. Each of them resolves to a
+  # range of instants (see DateTagResolver), and the window of the task is
+  # the part all of those ranges agree on. Tags outside the supported
+  # vocabulary are ordinary tags: they never produce a scheduling window and
+  # never trigger a conflict.
   class DateTagSchedule
-    # The relative date tags, mapped to the window they resolve to. The
-    # mapping lives with the vocabulary so that every supported tag is
-    # resolvable and no supported tag can fall through to an unknown one.
-    RELATIVE_TAGS = {
-      "Today" => :today_window,
-      "Tomorrow" => :tomorrow_window,
-      "This Week" => :this_week_window,
-      "Next Week" => :next_week_window,
-      "This Month" => :this_month_window,
-      "Next Month" => :next_month_window
-    }.freeze
-    # The weekday tags, mapped to the day of the week used by Date#wday.
-    WEEKDAY_TAGS = {
-      "Monday" => 1,
-      "Tuesday" => 2,
-      "Wednesday" => 3,
-      "Thursday" => 4,
-      "Friday" => 5,
-      "Saturday" => 6,
-      "Sunday" => 0
-    }.freeze
-    # The month-of-year tags, mapped to their month number.
-    MONTH_OF_YEAR_TAGS = {
-      "01 - January" => 1,
-      "02 - February" => 2,
-      "03 - March" => 3,
-      "04 - April" => 4,
-      "05 - May" => 5,
-      "06 - June" => 6,
-      "07 - July" => 7,
-      "08 - August" => 8,
-      "09 - September" => 9,
-      "10 - October" => 10,
-      "11 - November" => 11,
-      "12 - December" => 12
-    }.freeze
-    SUPPORTED_TAGS = (RELATIVE_TAGS.keys + WEEKDAY_TAGS.keys + MONTH_OF_YEAR_TAGS.keys).freeze
-
-    # The supported date tags found on the task, in the order they appear.
-    attr_reader :date_tags
-
-    # The range each supported date tag resolves to, keyed by tag.
-    attr_reader :windows
-
-    def initialize(tags:, now: Time.current, calendar: DateTagCalendar.new)
-      @date_tags = (Array(tags) & SUPPORTED_TAGS).freeze
-      @now = now
-      @calendar = calendar
-      @windows = date_tags.to_h { |tag| [tag, window_for(tag)] }.freeze
+    def initialize(tags:, resolver: DateTagResolver.new)
+      @resolver = resolver
+      @date_tags = supported_date_tags(tags)
+      @windows = date_tags.to_h { |tag| [tag, resolver.window_for(tag)] }.freeze
       @window = resolve_window
     end
 
@@ -100,76 +44,18 @@ module Omnifocus
 
     private
 
-    attr_reader :now, :window, :calendar
+    attr_reader :resolver, :date_tags, :windows, :window
 
-    # The current calendar day in the application's time zone.
-    def today
-      @today ||= now.in_time_zone.to_date
+    # The supported date tags the task carries, in the order they appear and
+    # without duplicates.
+    def supported_date_tags(tags)
+      Array(tags).select { |tag| resolver.supported?(tag) }.uniq.freeze
     end
 
     # The intersection of the ranges of all supported date tags, or nil when
     # they do not overlap.
     def resolve_window
       windows.values.reduce { |combined, next_window| combined&.intersect(next_window) }
-    end
-
-    # The window of a single supported date tag.
-    def window_for(tag)
-      relative_window = RELATIVE_TAGS[tag]
-      return send(relative_window) if relative_window
-
-      named_window(tag)
-    end
-
-    # The window of a weekday tag or of a month-of-year tag.
-    def named_window(tag)
-      if WEEKDAY_TAGS.key?(tag)
-        weekday_window(tag)
-      else
-        month_of_year_window(tag)
-      end
-    end
-
-    def today_window
-      calendar.day(today)
-    end
-
-    def tomorrow_window
-      calendar.day(today + 1)
-    end
-
-    def this_week_window
-      calendar.week_of(today)
-    end
-
-    def next_week_window
-      calendar.week_of(today + 1.week)
-    end
-
-    def this_month_window
-      calendar.month_of(today)
-    end
-
-    def next_month_window
-      calendar.month_of(Date.new(today.year, today.month, 1) >> 1)
-    end
-
-    # The next occurrence of the named weekday, today included.
-    def weekday_window(tag)
-      days_ahead = (WEEKDAY_TAGS.fetch(tag) - today.wday) % 7
-      calendar.day(today + days_ahead)
-    end
-
-    # The named month in the current year, or in the following year once that
-    # month has ended.
-    def month_of_year_window(tag)
-      month_number = MONTH_OF_YEAR_TAGS.fetch(tag)
-      year = if month_number >= today.month
-        today.year
-      else
-        today.year + 1
-      end
-      calendar.month_of(Date.new(year, month_number, 1))
     end
   end
 end
