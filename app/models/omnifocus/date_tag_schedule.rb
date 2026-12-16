@@ -57,6 +57,10 @@ module Omnifocus
     }.freeze
     SUPPORTED_TAGS = (RELATIVE_TAGS.keys + WEEKDAY_TAGS.keys + MONTH_OF_YEAR_TAGS.keys).freeze
 
+    # One microsecond, the resolution of the datetime(6) columns the
+    # scheduling window is stored in.
+    ONE_MICROSECOND = Rational(1, 1_000_000)
+
     # The supported date tags found on the task, in the order they appear.
     attr_reader :date_tags
 
@@ -218,9 +222,12 @@ module Omnifocus
     end
 
     # The last instant of the calendar day that the datetime(6) columns can
-    # represent: 23:59:59.999999 in the application time zone.
+    # represent. It is one microsecond before the start of the next day, so
+    # that it stays inside the calendar day even in the time zones where the
+    # wall clock 23:59:59.999999 does not exist or is ambiguous. Wherever that
+    # wall clock exists, this is exactly 23:59:59.999999.
     def end_of_day(date)
-      Time.zone.local(date.year, date.month, date.day, 23, 59, 59, 999_999)
+      start_of_day(date + 1) - ONE_MICROSECOND
     end
   end
 end
