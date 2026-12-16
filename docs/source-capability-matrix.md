@@ -45,8 +45,8 @@ per-source rationale are documented in
 
 | Capability | OmniFocus | Asana | GitHub | Google Tasks | Reminders | Reclaim | Instapaper | Google Keep |
 |---|---|---|---|---|---|---|---|---|
-| Due date/time | yes | yes (date + time) | no | yes (date only) | yes (all-day date; timed date not extracted) | yes | no | no |
-| Defer/start date/time | yes (`defer_date`) | yes (premium field) | no | no | partial (`remind_me_date`, a notification time, maps to `start_date`) | yes (`snoozeUntil`) | no | no |
+| Due date/time | yes (explicit, or resolved from date tags) | yes (date + time) | no | yes (date only) | yes (all-day date; timed date not extracted) | yes | no | no |
+| Defer/start date/time | yes (`defer_date`, or resolved from date tags) | yes (premium field) | no | no | partial (`remind_me_date`, a notification time, maps to `start_date`) | yes (`snoozeUntil`) | no | no |
 | Estimated duration | yes (`estimated_minutes`) | no | no | no | no | yes, as 15-minute chunks in `metadata` | yes (computed read time, when full text is fetched) | no |
 | Priority/flag | flag yes | flag via `hearted` | no | no | yes (mapped `none`/`low`/`medium`/`high`; raw value in `metadata`) | no (source `priority` not read) | no | no |
 | Project/area/list/section | yes (project name) | yes (project + section names and gids, workspace gid/name in `metadata`) | yes (repo short name; full `owner/name` in `metadata`) | yes (list title/id in `metadata`) | yes (list name in `metadata`; `project` via configured list map) | no | yes (folder in `metadata`; configured `project`) | yes (note title; note id + list path in `metadata`) |
@@ -78,8 +78,16 @@ and that setting does not exist yet. When it lands it will surface as
 - Read over AppleScript (macOS only). Creation, modification, completion,
   defer, and due dates are all available; `estimated_minutes` and the flag
   are extracted.
-- Tag-derived due dates (weekday/month/relative tags) are applied when the
-  task has no explicit due date.
+- Date tags fill in the defer and due dates the task does not carry itself:
+  the supported vocabulary (relative, weekday and month-of-year tags), the
+  range each tag resolves to, and how conflicting tags are reported are
+  specified in `docs/omnifocus-date-tags.md`. An explicit defer or due date
+  always wins; tags outside the supported vocabulary stay ordinary tags.
+- The resolved dates are the item's defer and due dates, so the snapshot
+  publishes them like the dates the task carries itself. They reach the
+  targets that support the corresponding field: Reclaim `snoozeUntil` and
+  `due`, Google Tasks `due` (date only), and Asana `due_on` (Asana does not
+  write a start date, so it receives the due date only).
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common

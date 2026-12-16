@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+module Omnifocus
+  # The scheduling window that the date tags of a task resolve to.
+  #
+  # A task can carry several supported date tags. Each of them resolves to a
+  # range of instants (see DateTagResolver), and the window of the task is
+  # the part all of those ranges agree on. Tags outside the supported
+  # vocabulary are ordinary tags: they never produce a scheduling window and
+  # never trigger a conflict.
+  class DateTagSchedule
+    def initialize(tags:, resolver: DateTagResolver.new)
+      @resolver = resolver
+      @date_tags = supported_date_tags(tags)
+      @windows = date_tags.to_h { |tag| [tag, resolver.window_for(tag)] }.freeze
+      @window = resolve_window
+    end
+
+    # The first instant of the scheduling window, or nil when the task has no
+    # supported date tag or its date tags do not resolve to a single window.
+    def start
+      window&.start
+    end
+
+    # The last instant of the scheduling window, or nil when there is no
+    # window. The value is the last instant the datetime(6) columns can
+    # represent, so it never falls back to nanosecond precision.
+    def finish
+      window&.finish
+    end
+
+    # True when the supported date tags do not overlap. The task then syncs
+    # without tag-derived dates and the conflict is reported.
+    def conflict?
+      window.nil? && date_tags.size > 1
+    end
+
+    # The range each supported date tag resolves to, described for the
+    # conflict report, e.g.
+    # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)".
+    def range_descriptions
+      windows.map { |tag, tag_window| "#{tag} (#{tag_window})" }
+    end
+
+    private
+
+    attr_reader :resolver, :date_tags, :windows, :window
+
+    # The supported date tags the task carries, in the order they appear and
+    # without duplicates.
+    def supported_date_tags(tags)
+      Array(tags).select { |tag| resolver.supported?(tag) }.uniq.freeze
+    end
+
+    # The intersection of the ranges of all supported date tags, or nil when
+    # they do not overlap.
+    def resolve_window
+      windows.values.reduce { |combined, next_window| combined&.intersect(next_window) }
+    end
+  end
+end
