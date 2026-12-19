@@ -33,10 +33,26 @@ RSpec.describe SyncBackfill::Preview do
       end
     end)
   end
+  let(:third_item_class) do
+    stub_const("SyncBackfillPreviewSpecTestServiceItem", Class.new(Base::SyncItem) do
+      def self.attribute_map
+        {}
+      end
+
+      def provider
+        "TestService"
+      end
+
+      def external_data
+        {}
+      end
+    end)
+  end
 
   before do
     item_class
     other_item_class
+    third_item_class
   end
 
   def existing_item(external_id:)
@@ -156,6 +172,53 @@ RSpec.describe SyncBackfill::Preview do
       expect { described_class.run! }.to output(
         "Backfill dry run: items: asana=1; mappings: none; withheld: tentative=1; skipped: none\n"
       ).to_stdout
+    end
+
+    # The preview receives the association in a different order than the
+    # backfill's database query below. Both must still choose the oldest
+    # peer's unqualified Asana key, so an operator's dry run describes the
+    # same source identity and publishable mapping the backfill records.
+    it "matches the backfill when a collection's members are returned in reverse order" do
+      collection = SyncCollection.create!(title: "Conflicting Asana instances")
+      asana = member_in(collection, external_id: "asana-456")
+      omnifocus = other_item_class.create!(
+        title: "OmniFocus peer",
+        external_id: "of-456",
+        notes: "asana_id: asana-456",
+        sync_collection: collection
+      )
+      test_service = third_item_class.create!(
+        title: "TestService peer",
+        external_id: "test-456",
+        notes: "asana_work_id: asana-456",
+        sync_collection: collection
+      )
+      asana.update_columns(
+        source_service_name: nil,
+        source_service_instance: nil,
+        source_service_type: nil,
+        source_external_id: nil,
+        source_metadata: nil
+      )
+      allow_any_instance_of(SyncCollection).to receive(:sync_items).and_wrap_original do |original|
+        original.call.order(id: :desc).to_a
+      end
+
+      preview_members = SyncBackfill::SourceProvenance.members_in_inference_order(collection)
+      preview_peer_notes = preview_members.map { |member| [member.id, member.notes] }
+      expect(preview_members).to eq([asana, omnifocus, test_service])
+      expect(Base::SyncItem.inferred_service_name_for(asana, peer_notes: preview_peer_notes)).to eq("Asana")
+
+      expect { described_class.run! }.to output(
+        "Backfill dry run: items: asana=1, omnifocus=1, test_service=1; mappings: confirmed=3; withheld: none; skipped: none\n"
+      ).to_stdout
+
+      SyncBackfill::SourceProvenance.run!
+
+      aggregate_failures do
+        expect(asana.reload.source_service_name).to eq("Asana")
+        expect(collection.reload.mapping_confidence).to eq("high")
+      end
     end
 
     # Withholding is a confidence decision about publishable members, so the

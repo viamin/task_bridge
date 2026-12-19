@@ -922,6 +922,23 @@ RSpec.describe "Base::SyncItem", :full_options do
 
       expect(Base::SyncItem.inferred_service_name_for(item)).to eq("Asana:work")
     end
+
+    it "uses the lowest-ID peer when peers name different instances for the same external ID" do
+      omnifocus_item_class.create!(
+        title: "Buy milk",
+        external_id: "of-456",
+        notes: "asana_id: asana-456",
+        sync_collection: collection
+      )
+      test_item_class.create!(
+        title: "Buy milk",
+        external_id: "test-456",
+        notes: "asana_work_id: asana-456",
+        sync_collection: collection
+      )
+
+      expect(Base::SyncItem.inferred_service_name_for(item)).to eq("Asana")
+    end
   end
 
   describe "#notes_content" do

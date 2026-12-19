@@ -50,7 +50,7 @@ server-provided error messages, count fields).
 ## Running and regenerating the pact
 
 ```bash
-bundle exec rspec spec/services/outbox/web_publisher/task_bridge_web_contract_spec.rb
+bundle exec rspec --tag pact spec/services/outbox/web_publisher/task_bridge_web_contract_spec.rb
 ```
 
 - The pact file is rewritten from the run's verified interactions
@@ -59,7 +59,8 @@ bundle exec rspec spec/services/outbox/web_publisher/task_bridge_web_contract_sp
 - Pact writes interactions alphabetically by description. `order: :defined` on
   the contract spec's `RSpec.describe` controls RSpec execution order only; it
   does not control the committed pact file's interaction ordering.
-- CI runs it with the rest of the suite (`bundle exec rspec --tag ~no_ci`).
+- Generic RSpec and CI runs exclude Pact examples (`pact: true`), so regenerate
+  this contract explicitly with the command above.
 - Mock-service logs land in `log/` (gitignored).
 
 ## How the provider repo should pick this up (viamin/task-bridge-web#189)
