@@ -35,11 +35,14 @@ module Omnifocus
       window.nil? && date_tags.size > 1
     end
 
-    # The range each supported date tag resolves to, described for the
-    # conflict report, e.g.
-    # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)".
-    def range_descriptions
-      windows.map { |tag, tag_window| "#{tag} (#{tag_window})" }
+    # The description of the date tags and the ranges they resolve to, used
+    # in the conflict report, e.g.
+    # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)
+    # and Next Week (2026-04-13 00:00:00.000000 UTC..2026-04-17 23:59:59.999999 UTC)".
+    # The list is written as a sentence so that a task with more than two
+    # conflicting tags still reads as a list.
+    def conflict_description
+      range_descriptions.to_sentence
     end
 
     private
@@ -56,6 +59,12 @@ module Omnifocus
     # they do not overlap.
     def resolve_window
       windows.values.reduce { |combined, next_window| combined&.intersect(next_window) }
+    end
+
+    # The range each supported date tag resolves to, e.g.
+    # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)".
+    def range_descriptions
+      windows.map { |tag, tag_window| "#{tag} (#{tag_window})" }
     end
   end
 end
