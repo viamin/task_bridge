@@ -12,8 +12,7 @@ module Omnifocus
   class DateTagSchedule
     def initialize(tags:, resolver: DateTagResolver.new)
       @resolver = resolver
-      @date_tags = supported_date_tags(tags)
-      @windows = resolve_windows
+      @windows = resolve_windows(tags)
       @window = resolve_window
     end
 
@@ -35,7 +34,7 @@ module Omnifocus
     # True when the supported date tags do not overlap. The task then syncs
     # without tag-derived dates and the conflict is reported.
     def conflict?
-      window.nil? && date_tags.size > 1
+      window.nil? && windows.size > 1
     end
 
     # The description of the date tags and the ranges they resolve to, used
@@ -50,16 +49,14 @@ module Omnifocus
 
     private
 
-    attr_reader :resolver, :date_tags, :windows, :window
+    attr_reader :resolver, :windows, :window
 
-    # The supported date tags the task carries, in the order they appear and
-    # without duplicates.
-    def supported_date_tags(tags)
-      Array(tags).select { |tag| resolver.supported?(tag) }.uniq.freeze
-    end
-
-    # The range each supported date tag resolves to, keyed by the tag.
-    def resolve_windows
+    # The range each supported date tag resolves to, keyed by the tag. The
+    # keys are the supported date tags the task carries, in the order they
+    # appear and without duplicates; a tag outside the supported vocabulary
+    # is an ordinary tag and is left out.
+    def resolve_windows(tags)
+      date_tags = Array(tags).select { |tag| resolver.supported?(tag) }.uniq
       date_tags.to_h { |tag| [tag, resolver.window_for(tag)] }.freeze
     end
 

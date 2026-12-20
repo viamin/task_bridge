@@ -6,6 +6,10 @@ module Omnifocus
   # The window is a range of instants, not a pair of wall-clock times, so it
   # always carries a time zone with it.
   class DateTagWindow
+    # The format a window is reported in: the date, the time with
+    # microseconds, and the time zone.
+    REPORT_FORMAT = "%F %T.%6N %Z"
+
     # The first instant of the window.
     attr_reader :starts_at
 
@@ -39,8 +43,7 @@ module Omnifocus
     # The time zone is part of the range: the window is a range of
     # instants, and without the zone the report cannot be read.
     def to_s
-      time_format = "%F %T.%6N %Z"
-      "#{starts_at.strftime(time_format)}..#{ends_at.strftime(time_format)}"
+      "#{starts_at.strftime(REPORT_FORMAT)}..#{ends_at.strftime(REPORT_FORMAT)}"
     end
   end
 end
