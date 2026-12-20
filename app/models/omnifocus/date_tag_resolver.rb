@@ -23,10 +23,10 @@ module Omnifocus
   # the tags a task carries is a third concern and lives in
   # DateTagSchedule.
   class DateTagResolver
-    # The relative date tags, mapped to the window they resolve to. The
+    # The relative date tags, mapped to the rule that resolves them. The
     # mapping lives with the vocabulary so that every supported tag is
     # resolvable and no supported tag can fall through to an unknown one.
-    RELATIVE_TAGS = {
+    RELATIVE_TAG_RULES = {
       "Today" => :today_window,
       "Tomorrow" => :tomorrow_window,
       "This Week" => :this_week_window,
@@ -35,7 +35,7 @@ module Omnifocus
       "Next Month" => :next_month_window
     }.freeze
     # The weekday tags, mapped to the day of the week used by Date#wday.
-    WEEKDAY_TAGS = {
+    WEEKDAY_NUMBERS = {
       "Monday" => 1,
       "Tuesday" => 2,
       "Wednesday" => 3,
@@ -45,7 +45,7 @@ module Omnifocus
       "Sunday" => 0
     }.freeze
     # The month-of-year tags, mapped to their month number.
-    MONTH_OF_YEAR_TAGS = {
+    MONTH_NUMBERS = {
       "01 - January" => 1,
       "02 - February" => 2,
       "03 - March" => 3,
@@ -59,7 +59,7 @@ module Omnifocus
       "11 - November" => 11,
       "12 - December" => 12
     }.freeze
-    SUPPORTED_TAGS = (RELATIVE_TAGS.keys + WEEKDAY_TAGS.keys + MONTH_OF_YEAR_TAGS.keys).freeze
+    SUPPORTED_TAGS = (RELATIVE_TAG_RULES.keys + WEEKDAY_NUMBERS.keys + MONTH_NUMBERS.keys).freeze
 
     def initialize(now: Time.current, calendar: DateTagCalendar.new)
       @now = now
@@ -74,9 +74,9 @@ module Omnifocus
 
     # The range of instants the tag covers.
     def window_for(tag)
-      return send(RELATIVE_TAGS.fetch(tag)) if RELATIVE_TAGS.key?(tag)
-      return weekday_window(tag) if WEEKDAY_TAGS.key?(tag)
-      return month_of_year_window(tag) if MONTH_OF_YEAR_TAGS.key?(tag)
+      return send(RELATIVE_TAG_RULES.fetch(tag)) if RELATIVE_TAG_RULES.key?(tag)
+      return weekday_window(tag) if WEEKDAY_NUMBERS.key?(tag)
+      return month_of_year_window(tag) if MONTH_NUMBERS.key?(tag)
 
       raise ArgumentError, "#{tag.inspect} is not a supported OmniFocus date tag"
     end
@@ -118,14 +118,14 @@ module Omnifocus
 
     # The next occurrence of the named weekday, today included.
     def weekday_window(tag)
-      days_ahead = (WEEKDAY_TAGS.fetch(tag) - today.wday) % 7
+      days_ahead = (WEEKDAY_NUMBERS.fetch(tag) - today.wday) % 7
       calendar.day(today + days_ahead)
     end
 
     # The named month in the current year, or in the following year once that
     # month has ended.
     def month_of_year_window(tag)
-      month_number = MONTH_OF_YEAR_TAGS.fetch(tag)
+      month_number = MONTH_NUMBERS.fetch(tag)
       year = if month_number >= today.month
         today.year
       else

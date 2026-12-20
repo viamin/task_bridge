@@ -7,25 +7,28 @@ module Omnifocus
   # always carries a time zone with it.
   class DateTagWindow
     # The first instant of the window.
-    attr_reader :start
+    attr_reader :starts_at
 
     # The last instant of the window.
-    attr_reader :finish
+    attr_reader :ends_at
 
-    def initialize(start, finish)
+    def initialize(starts_at, ends_at)
       # A window covers a non-empty range of instants. An inverted window
       # would silently schedule a task before it can start, so it is a bug
       # that has to stop here rather than reach a target service.
-      raise ArgumentError, "a window cannot end before it starts" if start > finish
+      raise ArgumentError, "a window cannot end before it starts" if starts_at > ends_at
 
-      @start = start
-      @finish = finish
+      @starts_at = starts_at
+      @ends_at = ends_at
+      # A window is a value: the bounds it was built with never change, so
+      # it can be shared without a caller changing it underneath another.
+      freeze
     end
 
     # The overlapping part of two windows, or nil when they do not overlap.
     def intersect(other)
-      overlapping_start = [start, other.start].max
-      overlapping_finish = [finish, other.finish].min
+      overlapping_start = [starts_at, other.starts_at].max
+      overlapping_finish = [ends_at, other.ends_at].min
       return if overlapping_start > overlapping_finish
 
       self.class.new(overlapping_start, overlapping_finish)
@@ -37,7 +40,7 @@ module Omnifocus
     # instants, and without the zone the report cannot be read.
     def to_s
       time_format = "%F %T.%6N %Z"
-      "#{start.strftime(time_format)}..#{finish.strftime(time_format)}"
+      "#{starts_at.strftime(time_format)}..#{ends_at.strftime(time_format)}"
     end
   end
 end
