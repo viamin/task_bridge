@@ -79,10 +79,12 @@ and that setting does not exist yet. When it lands it will surface as
   defer, and due dates are all available; `estimated_minutes` and the flag
   are extracted.
 - Date tags fill in the defer and due dates the task does not carry itself:
-  the supported vocabulary (relative, weekday and month-of-year tags), the
-  range each tag resolves to, and how conflicting tags are reported are
-  specified in `docs/omnifocus-date-tags.md`. An explicit defer or due date
-  always wins; tags outside the supported vocabulary stay ordinary tags.
+  the supported vocabulary (relative, weekday and month-of-year tags) and the
+  range each tag resolves to are specified in `docs/omnifocus-date-tags.md`.
+  An explicit defer or due date always wins; tags outside the supported
+  vocabulary stay ordinary tags. Date tags whose ranges do not overlap are
+  reported as a conflict on the standard error channel, and the task syncs
+  without the tag-derived dates, keeping the dates and the tags it carries.
 - The resolved dates are the item's defer and due dates, so the snapshot
   publishes them like the dates the task carries itself. They reach the
   targets that support the corresponding field: Reclaim `snoozeUntil` and
