@@ -41,8 +41,15 @@ module Omnifocus
     private
 
     # The range that spans the first and the last of the given days.
+    #
+    # A day that the zone skips - a calendar day that never happens, like
+    # Samoa's 2011-12-30 - has no instants of its own: the zone resolves its
+    # midnight to the first instant that follows, which is the start of the
+    # next day. The range of such a day would end before it starts, so it
+    # collapses to that single instant instead of raising.
     def window(first_date, last_date)
-      DateTagWindow.new(start_of_day(first_date), end_of_day(last_date))
+      start = start_of_day(first_date)
+      DateTagWindow.new(start, [end_of_day(last_date), start].max)
     end
 
     def start_of_day(date)

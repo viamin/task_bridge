@@ -5,7 +5,8 @@ module Omnifocus
   #
   # A task can carry several supported date tags. Each of them resolves to a
   # range of instants (see DateTagResolver), and the window of the task is
-  # the part all of those ranges agree on. Tags outside the supported
+  # the part all of those ranges agree on. The window is the defer date and
+  # the due date the task should carry. Tags outside the supported
   # vocabulary are ordinary tags: they never produce a scheduling window and
   # never trigger a conflict.
   class DateTagSchedule
@@ -16,16 +17,18 @@ module Omnifocus
       @window = resolve_window
     end
 
-    # The first instant of the scheduling window, or nil when the task has no
+    # The defer date the date tags resolve to, or nil when the task has no
     # supported date tag or its date tags do not resolve to a single window.
-    def start
+    # It is the first instant of the scheduling window.
+    def defer_date
       window&.start
     end
 
-    # The last instant of the scheduling window, or nil when there is no
-    # window. The value is the last instant the datetime(6) columns can
-    # represent, so it never falls back to nanosecond precision.
-    def finish
+    # The due date the date tags resolve to, or nil when there is no window.
+    # It is the last instant of the scheduling window, which is the last
+    # instant the datetime(6) columns can represent, so it never falls back
+    # to nanosecond precision.
+    def due_date
       window&.finish
     end
 
