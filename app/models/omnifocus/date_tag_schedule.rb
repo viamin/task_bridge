@@ -13,7 +13,7 @@ module Omnifocus
     def initialize(tags:, resolver: DateTagResolver.new)
       @resolver = resolver
       @date_tags = supported_date_tags(tags)
-      @windows = date_tags.to_h { |tag| [tag, resolver.window_for(tag)] }.freeze
+      @windows = resolve_windows
       @window = resolve_window
     end
 
@@ -21,7 +21,7 @@ module Omnifocus
     # supported date tag or its date tags do not resolve to a single window.
     # It is the first instant of the scheduling window.
     def defer_date
-      window&.start
+      window&.starts_at
     end
 
     # The due date the date tags resolve to, or nil when there is no window.
@@ -29,7 +29,7 @@ module Omnifocus
     # instant the datetime(6) columns can represent, so it never falls back
     # to nanosecond precision.
     def due_date
-      window&.finish
+      window&.ends_at
     end
 
     # True when the supported date tags do not overlap. The task then syncs
@@ -56,6 +56,11 @@ module Omnifocus
     # without duplicates.
     def supported_date_tags(tags)
       Array(tags).select { |tag| resolver.supported?(tag) }.uniq.freeze
+    end
+
+    # The range each supported date tag resolves to, keyed by the tag.
+    def resolve_windows
+      date_tags.to_h { |tag| [tag, resolver.window_for(tag)] }.freeze
     end
 
     # The intersection of the ranges of all supported date tags, or nil when
