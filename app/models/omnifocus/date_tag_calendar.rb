@@ -12,6 +12,10 @@ module Omnifocus
     # scheduling window is stored in.
     ONE_MICROSECOND = Rational(1, 1_000_000)
 
+    # The number of days from the first day of a calendar week to its last.
+    # A calendar week runs from Monday to Friday.
+    WEEK_LAST_DAY_OFFSET = 4
+
     # The time zone the ranges are built in.
     attr_reader :zone
 
@@ -30,7 +34,7 @@ module Omnifocus
     # A calendar week starts on Monday and ends on Friday.
     def week_of(date)
       monday = date.beginning_of_week(:monday)
-      window(monday, monday + 4)
+      window(monday, monday + WEEK_LAST_DAY_OFFSET)
     end
 
     # The whole calendar month the given date falls in.

@@ -27,12 +27,12 @@ module Omnifocus
     # mapping lives with the vocabulary so that every supported tag is
     # resolvable and no supported tag can fall through to an unknown one.
     RELATIVE_TAG_RULES = {
-      "Today" => :today_window,
-      "Tomorrow" => :tomorrow_window,
-      "This Week" => :this_week_window,
-      "Next Week" => :next_week_window,
-      "This Month" => :this_month_window,
-      "Next Month" => :next_month_window
+      "Today" => ->(calendar, today) { calendar.day(today) },
+      "Tomorrow" => ->(calendar, today) { calendar.day(today + 1) },
+      "This Week" => ->(calendar, today) { calendar.week_of(today) },
+      "Next Week" => ->(calendar, today) { calendar.week_of(today + 1.week) },
+      "This Month" => ->(calendar, today) { calendar.month_of(today) },
+      "Next Month" => ->(calendar, today) { calendar.month_of(today.beginning_of_month.next_month) }
     }.freeze
     # The weekday tags, mapped to the day of the week used by Date#wday.
     WEEKDAY_NUMBERS = {
@@ -59,6 +59,8 @@ module Omnifocus
       "11 - November" => 11,
       "12 - December" => 12
     }.freeze
+    # Every tag of the supported vocabulary. It is derived from the groups
+    # above, so a tag that cannot be resolved cannot be supported either.
     SUPPORTED_TAGS = (RELATIVE_TAG_RULES.keys + WEEKDAY_NUMBERS.keys + MONTH_NUMBERS.keys).freeze
 
     def initialize(now: Time.current, calendar: DateTagCalendar.new)
@@ -74,9 +76,8 @@ module Omnifocus
 
     # The range of instants the tag covers.
     def window_for(tag)
-      return send(RELATIVE_TAG_RULES.fetch(tag)) if RELATIVE_TAG_RULES.key?(tag)
-      return weekday_window(tag) if WEEKDAY_NUMBERS.key?(tag)
-      return month_of_year_window(tag) if MONTH_NUMBERS.key?(tag)
+      window = relative_window(tag) || weekday_window(tag) || month_of_year_window(tag)
+      return window if window
 
       raise ArgumentError, "#{tag.inspect} is not a supported OmniFocus date tag"
     end
@@ -92,46 +93,41 @@ module Omnifocus
       @today ||= now.in_time_zone(calendar.zone).to_date
     end
 
-    def today_window
-      calendar.day(today)
+    # The range a relative tag covers, or nil when the tag is not a
+    # relative one.
+    def relative_window(tag)
+      rule = RELATIVE_TAG_RULES[tag]
+      rule&.call(calendar, today)
     end
 
-    def tomorrow_window
-      calendar.day(today + 1)
-    end
-
-    def this_week_window
-      calendar.week_of(today)
-    end
-
-    def next_week_window
-      calendar.week_of(today + 1.week)
-    end
-
-    def this_month_window
-      calendar.month_of(today)
-    end
-
-    def next_month_window
-      calendar.month_of(Date.new(today.year, today.month, 1) >> 1)
-    end
-
-    # The next occurrence of the named weekday, today included.
+    # The range a weekday tag covers, or nil when the tag is not a weekday.
+    # It is the next occurrence of that weekday, today included.
     def weekday_window(tag)
-      days_ahead = (WEEKDAY_NUMBERS.fetch(tag) - today.wday) % 7
+      weekday = WEEKDAY_NUMBERS[tag]
+      return if weekday.nil?
+
+      days_ahead = (weekday - today.wday) % 7
       calendar.day(today + days_ahead)
     end
 
-    # The named month in the current year, or in the following year once that
-    # month has ended.
+    # The range a month-of-year tag covers, or nil when the tag is not a
+    # month of the year.
     def month_of_year_window(tag)
-      month_number = MONTH_NUMBERS.fetch(tag)
+      month = MONTH_NUMBERS[tag]
+      return if month.nil?
+
+      calendar.month_of(month_date(month))
+    end
+
+    # The first day of the named month, in the year the month belongs to:
+    # the current year, or the following year once that month has ended.
+    def month_date(month_number)
       year = if month_number >= today.month
         today.year
       else
         today.year + 1
       end
-      calendar.month_of(Date.new(year, month_number, 1))
+      Date.new(year, month_number, 1)
     end
   end
 end
