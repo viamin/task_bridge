@@ -59,9 +59,39 @@ module Omnifocus
       "11 - November" => 11,
       "12 - December" => 12
     }.freeze
-    # Every tag of the supported vocabulary. It is derived from the groups
-    # above, so a tag that cannot be resolved cannot be supported either.
-    SUPPORTED_TAGS = (RELATIVE_TAG_RULES.keys + WEEKDAY_NUMBERS.keys + MONTH_NUMBERS.keys).freeze
+
+    class << self
+      private
+
+      # The rule of every weekday tag: the next occurrence of that weekday,
+      # today included.
+      def weekday_tag_rules
+        WEEKDAY_NUMBERS.transform_values do |weekday|
+          ->(calendar, today) { calendar.day(today + ((weekday - today.wday) % 7)) }
+        end
+      end
+
+      # The rule of every month-of-year tag: that month of the current year,
+      # or of the next year once that month has passed.
+      def month_tag_rules
+        MONTH_NUMBERS.transform_values do |month|
+          lambda do |calendar, today|
+            year = if month >= today.month
+              today.year
+            else
+              today.year + 1
+            end
+
+            calendar.month_of(Date.new(year, month, 1))
+          end
+        end
+      end
+    end
+
+    # Every supported tag and the rule that resolves it. The rules of the
+    # weekday and the month tags are built from the tables above, so a tag
+    # and the range it resolves to cannot drift apart.
+    TAG_RULES = RELATIVE_TAG_RULES.merge(weekday_tag_rules).merge(month_tag_rules).freeze
 
     def initialize(now: Time.current, calendar: DateTagCalendar.new)
       @now = now
@@ -71,15 +101,15 @@ module Omnifocus
     # True when the tag belongs to the supported vocabulary. A tag outside
     # it is an ordinary tag: it never resolves to a window.
     def supported?(tag)
-      SUPPORTED_TAGS.include?(tag)
+      TAG_RULES.key?(tag)
     end
 
     # The range of instants the tag covers.
     def window_for(tag)
-      window = relative_window(tag) || weekday_window(tag) || month_of_year_window(tag)
-      return window if window
+      rule = TAG_RULES[tag]
+      raise ArgumentError, "#{tag.inspect} is not a supported OmniFocus date tag" if rule.nil?
 
-      raise ArgumentError, "#{tag.inspect} is not a supported OmniFocus date tag"
+      rule.call(calendar, today)
     end
 
     private
@@ -91,43 +121,6 @@ module Omnifocus
     # day the ranges are built in can never disagree.
     def today
       @today ||= now.in_time_zone(calendar.zone).to_date
-    end
-
-    # The range a relative tag covers, or nil when the tag is not a
-    # relative one.
-    def relative_window(tag)
-      rule = RELATIVE_TAG_RULES[tag]
-      rule&.call(calendar, today)
-    end
-
-    # The range a weekday tag covers, or nil when the tag is not a weekday.
-    # It is the next occurrence of that weekday, today included.
-    def weekday_window(tag)
-      weekday = WEEKDAY_NUMBERS[tag]
-      return if weekday.nil?
-
-      days_ahead = (weekday - today.wday) % 7
-      calendar.day(today + days_ahead)
-    end
-
-    # The range a month-of-year tag covers, or nil when the tag is not a
-    # month of the year.
-    def month_of_year_window(tag)
-      month = MONTH_NUMBERS[tag]
-      return if month.nil?
-
-      calendar.month_of(month_date(month))
-    end
-
-    # The first day of the named month, in the year the month belongs to:
-    # the current year, or the following year once that month has ended.
-    def month_date(month_number)
-      year = if month_number >= today.month
-        today.year
-      else
-        today.year + 1
-      end
-      Date.new(year, month_number, 1)
     end
   end
 end
