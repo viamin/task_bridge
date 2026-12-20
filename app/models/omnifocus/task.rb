@@ -210,10 +210,16 @@ module Omnifocus
     # both fields to the explicit dates.
     def apply_date_tags
       schedule = DateTagSchedule.new(tags: @tags)
-      report_date_tag_conflict(schedule) if schedule.conflict?
+      return apply_explicit_dates(schedule) if schedule.conflict?
 
       self.start_date = explicit_start_date || schedule.defer_date
       self.due_date = explicit_due_date || schedule.due_date
+    end
+
+    def apply_explicit_dates(schedule)
+      report_date_tag_conflict(schedule)
+      self.start_date = explicit_start_date
+      self.due_date = explicit_due_date
     end
 
     # The defer date the OmniFocus task carries, if any. The superclass read
