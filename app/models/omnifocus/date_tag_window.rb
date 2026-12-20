@@ -13,6 +13,11 @@ module Omnifocus
     attr_reader :finish
 
     def initialize(start, finish)
+      # A window covers a non-empty range of instants. An inverted window
+      # would silently schedule a task before it can start, so it is a bug
+      # that has to stop here rather than reach a target service.
+      raise ArgumentError, "a window cannot end before it starts" if start > finish
+
       @start = start
       @finish = finish
     end
