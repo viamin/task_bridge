@@ -187,6 +187,9 @@ module Omnifocus
         {
           external_id: "id_",
           completed_at: "completion_date",
+          # The due date is read from the task by apply_date_tags rather than
+          # through this map. The map also decides which attributes may be
+          # written back to OmniFocus, and a due date is never written back.
           due_date: nil,
           notes: "note",
           source_created_at: "creation_date",
@@ -227,13 +230,10 @@ module Omnifocus
       read_external_attribute(omnifocus_task, :due_date)
     end
 
-    # The conflicting date tags and the ranges they resolve to. The list is
-    # written as a sentence so that a task with more than two conflicting
-    # tags still reads as a list.
+    # The conflicting date tags and the ranges they resolve to. The schedule
+    # describes the tags, this report only says which task they belong to.
     def report_date_tag_conflict(schedule)
-      described_tags = schedule.range_descriptions.to_sentence
-      task_label = task_label_for_report
-      warn "[Omnifocus] Date tag conflict on task #{task_label}: the date tags #{described_tags} do not overlap; syncing without tag-derived dates"
+      warn "[Omnifocus] Date tag conflict on task #{task_label_for_report}: the date tags #{schedule.conflict_description} do not overlap; syncing without tag-derived dates"
     end
 
     # The title and the external id identify the task the report is about.

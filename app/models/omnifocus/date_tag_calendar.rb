@@ -3,13 +3,23 @@
 module Omnifocus
   # Builds the calendar ranges that OmniFocus date tags resolve to.
   #
-  # Every range is a range of instants in the application's time zone. A
-  # range starts at 00:00:00 of its first day and ends at the last instant
-  # of its last day that the datetime(6) columns can represent.
+  # Every range is a range of instants in the application's time zone, the
+  # zone the calendar is built with. A range starts at 00:00:00 of its first
+  # day and ends at the last instant of its last day that the datetime(6)
+  # columns can represent.
   class DateTagCalendar
     # One microsecond, the resolution of the datetime(6) columns a
     # scheduling window is stored in.
     ONE_MICROSECOND = Rational(1, 1_000_000)
+
+    # The time zone the ranges are built in.
+    attr_reader :zone
+
+    def initialize(zone: Time.zone)
+      raise ArgumentError, "a time zone is required to build date tag ranges" if zone.nil?
+
+      @zone = zone
+    end
 
     # The whole calendar day the given date falls on.
     def day(date)
@@ -36,7 +46,7 @@ module Omnifocus
     end
 
     def start_of_day(date)
-      Time.zone.local(date.year, date.month, date.day)
+      zone.local(date.year, date.month, date.day)
     end
 
     # The last instant of the calendar day that the datetime(6) columns can

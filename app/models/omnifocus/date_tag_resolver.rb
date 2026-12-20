@@ -85,9 +85,11 @@ module Omnifocus
 
     attr_reader :now, :calendar
 
-    # The current calendar day in the application's time zone.
+    # The current calendar day in the time zone the ranges are built in. The
+    # calendar owns the zone, so the day the tags resolve against and the
+    # day the ranges are built in can never disagree.
     def today
-      @today ||= now.in_time_zone.to_date
+      @today ||= now.in_time_zone(calendar.zone).to_date
     end
 
     def today_window
