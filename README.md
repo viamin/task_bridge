@@ -37,6 +37,8 @@ If you forget to add a task for a service, strange things might happen, like dup
 
 An OmniFocus task can carry a date tag, and TaskBridge resolves it into a scheduling window (a defer date and a due date) for the services it syncs the task to. Each service receives the fields it supports: Reclaim gets the defer date (`snoozeUntil`) and the due date, Asana gets the due date (`due_on`), and Google Tasks gets the due date as a plain date.
 
+TaskBridge resolves the tags on the OmniFocus task itself, so the window reaches the other services when OmniFocus is the primary service. With another service as the primary one, TaskBridge copies the primary's items into OmniFocus, and the date tags of the OmniFocus task do not change the schedule.
+
 The supported tags are:
 
 | Tag | Resolves to |

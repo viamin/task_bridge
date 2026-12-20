@@ -90,6 +90,10 @@ and that setting does not exist yet. When it lands it will surface as
   targets that support the corresponding field: Reclaim `snoozeUntil` and
   `due`, Google Tasks `due` (date only), and Asana `due_on` (Asana does not
   write a start date, so it receives the due date only).
+- The tags are resolved on the OmniFocus task, so the window travels with it
+  to the services that task syncs to. That happens when OmniFocus is the
+  primary service; with another primary service, OmniFocus receives the
+  primary's items and its own date tags do not change the schedule.
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common
