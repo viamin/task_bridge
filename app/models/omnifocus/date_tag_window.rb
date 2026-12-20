@@ -17,9 +17,12 @@ module Omnifocus
     attr_reader :ends_at
 
     def initialize(starts_at, ends_at)
-      # A window covers a non-empty range of instants. An inverted window
-      # would silently schedule a task before it can start, so it is a bug
-      # that has to stop here rather than reach a target service.
+      # A window covers a non-empty range of instants, and both of its
+      # bounds have to be there: a missing bound is a bug that has to stop
+      # here rather than reach a target service.
+      raise ArgumentError, "a window needs a start and an end" if starts_at.nil? || ends_at.nil?
+      # An inverted window would silently schedule a task before it can
+      # start, so it is a bug that has to stop here as well.
       raise ArgumentError, "a window cannot end before it starts" if starts_at > ends_at
 
       @starts_at = starts_at
