@@ -212,8 +212,8 @@ module Omnifocus
       schedule = DateTagSchedule.new(tags: @tags)
       report_date_tag_conflict(schedule) if schedule.conflict?
 
-      self.start_date = explicit_start_date || schedule.start
-      self.due_date = explicit_due_date || schedule.finish
+      self.start_date = explicit_start_date || schedule.defer_date
+      self.due_date = explicit_due_date || schedule.due_date
     end
 
     # The defer date the OmniFocus task carries, if any. The superclass read
@@ -233,7 +233,9 @@ module Omnifocus
     # The conflicting date tags and the ranges they resolve to. The schedule
     # describes the tags, this report only says which task they belong to.
     def report_date_tag_conflict(schedule)
-      warn "[Omnifocus] Date tag conflict on task #{task_label_for_report}: the date tags #{schedule.conflict_description} do not overlap; syncing without tag-derived dates"
+      warn "[Omnifocus] Date tag conflict on task #{task_label_for_report}: " \
+           "the date tags #{schedule.conflict_description} do not overlap; " \
+           "syncing without tag-derived dates"
     end
 
     # The title and the external id identify the task the report is about.
