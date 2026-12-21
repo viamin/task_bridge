@@ -187,18 +187,28 @@ module Omnifocus
         {
           external_id: "id_",
           completed_at: "completion_date",
-          # The due date is read from the task by apply_date_tags rather than
-          # through this map. The map also decides which attributes may be
+          # The task's own dates are read by apply_date_tags, which has to
+          # know which of them the task carries before it fills the rest in
+          # from the date tags. The map decides which attributes may be
           # written back to OmniFocus, and a due date is never written back.
           due_date: nil,
           notes: "note",
           source_created_at: "creation_date",
+          # The defer date is written back to OmniFocus, so it stays in the
+          # map even though apply_date_tags reads it from the task.
           start_date: "defer_date",
           status: nil,
           tags: nil,
           title: "name",
           last_modified: "modification_date"
         }
+      end
+
+      # The defer date is not read through the attribute map: apply_date_tags
+      # reads it from the task, so that the dates the task carries itself are
+      # read from the task exactly once.
+      def external_attribute_map
+        super.except(:start_date)
       end
     end
 
@@ -237,7 +247,8 @@ module Omnifocus
 
     # The defer date the OmniFocus task carries, if any. It is read from the
     # task itself and not from the column, so it can never be a date an
-    # earlier run derived from a tag.
+    # earlier run derived from a tag. The defer date is not part of the
+    # external attribute map, so this is the only read of it.
     def explicit_start_date
       read_external_attribute(omnifocus_task, :defer_date)
     end
