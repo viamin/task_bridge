@@ -214,6 +214,16 @@ module Omnifocus
 
       self.start_date = explicit_start_date || schedule.defer_date
       self.due_date = explicit_due_date || schedule.due_date
+      report_resolved_window(schedule)
+    end
+
+    # The window the date tags resolved to, on the debug channel. It is only
+    # reported when there is one: a task without date tags has no window.
+    def report_resolved_window(schedule)
+      window = schedule.window_description
+      return if window.nil?
+
+      debug("Resolved the date tags of #{task_label_for_report} to #{window}", options[:debug])
     end
 
     # A conflicting tag combination leaves both fields to the dates the task
