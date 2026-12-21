@@ -118,6 +118,25 @@ RSpec.describe "Omnifocus::Task" do
       include_examples "a calendar range", -> { Time.zone.parse("2026-04-13 00:00:00") }, -> { Time.zone.parse("2026-04-13").end_of_day }
     end
 
+    context "with a weekend weekday tag" do
+      let(:tags) { ["Saturday"] }
+
+      include_examples "a calendar range", -> { Time.zone.parse("2026-04-11 00:00:00") }, -> { Time.zone.parse("2026-04-11").end_of_day }
+    end
+
+    context "with both weekend weekday tags" do
+      let(:tags) { %w[Saturday Sunday] }
+      let(:defer_initial_read) { true }
+
+      it "warns about the conflict and discards the tag-derived dates" do
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(task.start_date).to be_nil
+        expect(task.due_date).to be_nil
+        expect(task.tags).to eq(tags)
+      end
+    end
+
     context "with the current month tag" do
       let(:tags) { ["04 - April"] }
 
@@ -139,7 +158,7 @@ RSpec.describe "Omnifocus::Task" do
     # Tags documented by the scheduling article behind #107 but excluded from
     # the supported vocabulary by the owner decisions recorded on that issue.
     # They must never produce a scheduling window.
-    ["This Weekend", "This Quarter", "Next Quarter", "This Year", "Next Year", "Someday"].each do |tag|
+    ["This Weekend", "This Quarter", "Next Quarter", "Q1", "Q2", "Q3", "Q4", "Q1 2026", "This Year", "Next Year", "Someday"].each do |tag|
       context "with the #{tag.inspect} tag outside the supported vocabulary" do
         let(:tags) { [tag] }
 

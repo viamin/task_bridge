@@ -230,7 +230,7 @@ module Asana
 
     def reconcile_primary_schedule(primary_item, target_item)
       return unless primary_item.respond_to?(:authoritative_conflict_date?) &&
-        primary_item.authoritative_conflict_date?(:due_date)
+                    primary_item.authoritative_conflict_date?(:due_date)
 
       desired_due = primary_item.due_date&.to_date
       return if target_item.due_at.nil? && target_item.due_date&.to_date == desired_due
