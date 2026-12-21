@@ -18,7 +18,7 @@ module Outbox
     # must ignore unknown values rather than break.
     CONFIDENCE = {
       "high" => "confirmed",
-      "medium" => "tentative",
+      "medium" => "inferred",
       "low" => "tentative"
     }.freeze
     SOURCE = {
@@ -28,7 +28,9 @@ module Outbox
     }.freeze
 
     def self.emit_for_members(collection, members:, observed_at: Time.current)
-      Array(members).select { |member| eligible?(member) }.each do |member|
+      Array(members).each do |member|
+        next unless eligible?(member)
+
         Outbox::IsolatedWrite.call("mapping for #{member.item_key}") do
           identity = Outbox::SourceIdentity.for(member)
           OutboxEntry.enqueue(
@@ -38,6 +40,15 @@ module Outbox
           )
         end
       end
+    end
+
+    # The backfill republishes existing memberships under the identity and
+    # item key the live publication path already uses (#222): TaskBridge Web
+    # correlates rows by item key, so a backfill-only scheme would leave
+    # every baseline membership uncorrelated with the live rows that follow
+    # it.
+    def self.emit_backfill_for_members(collection, members:, observed_at: Time.current)
+      emit_for_members(collection, members:, observed_at:)
     end
 
     class << self
