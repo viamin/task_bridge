@@ -223,7 +223,7 @@ module Omnifocus
       window = schedule.window_description
       return if window.nil?
 
-      debug("Resolved the date tags of #{task_label_for_report} to #{window}", options[:debug])
+      debug("Resolved the date tags #{schedule.date_tags_description} of #{task_label_for_report} to #{window}", options[:debug])
     end
 
     # A conflicting tag combination leaves both fields to the dates the task
@@ -251,9 +251,12 @@ module Omnifocus
 
     # The conflicting date tags and the ranges they resolve to. The schedule
     # describes the tags, this report only says which task they belong to.
+    # The tags are reported together with their ranges, so the report says
+    # that they have no window in common: that is what a conflict is, and it
+    # stays true however many tags the task carries.
     def report_date_tag_conflict(schedule)
       warn "[Omnifocus] Date tag conflict on task #{task_label_for_report}: " \
-           "the date tags #{schedule.conflict_description} do not overlap; " \
+           "the date tags #{schedule.conflict_description} have no window in common; " \
            "syncing without tag-derived dates"
     end
 

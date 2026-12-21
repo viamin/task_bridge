@@ -45,6 +45,14 @@ module Omnifocus
       window&.to_s
     end
 
+    # The supported date tags the schedule resolved, as a readable list, e.g.
+    # "Next Week and This Month". It is empty when the task carries no
+    # supported date tag. The list is written as a sentence so that a task
+    # with more than two date tags still reads as a list.
+    def date_tags_description
+      tag_windows.keys.to_sentence
+    end
+
     # The description of the date tags and the ranges they resolve to, used
     # in the conflict report, e.g.
     # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)
