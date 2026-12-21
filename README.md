@@ -37,7 +37,7 @@ If you forget to add a task for a service, strange things might happen, like dup
 
 An OmniFocus task can carry a date tag, and TaskBridge resolves it into a scheduling window (a defer date and a due date) for the services it syncs the task to. Each service receives the fields it supports: Reclaim gets the defer date (`snoozeUntil`) and the due date, Asana gets the due date (`due_on`), and Google Tasks gets the due date as a plain date.
 
-TaskBridge resolves the tags on the OmniFocus task itself, so the window reaches the other services when OmniFocus is the primary service. With another service as the primary one, TaskBridge copies the primary's items into OmniFocus, and the date tags of the OmniFocus task do not change the schedule.
+TaskBridge resolves the tags on the OmniFocus task itself, so the window reaches the other services when OmniFocus is the primary service. The tags are read from the OmniFocus task, so they resolve the same way with the local Mac app and with OmniFocus for the Web. With another service as the primary one, TaskBridge copies the primary's items into OmniFocus, and the date tags of the OmniFocus task do not change the schedule.
 
 The supported tags are:
 
@@ -56,6 +56,8 @@ A window is a calendar range in TaskBridge's time zone: it starts at midnight on
 A defer date or a due date that the task already carries always wins; a date tag only fills in the date the task is missing. When a task carries several date tags, they resolve to the overlapping part of their ranges. When those ranges do not overlap, TaskBridge reports the conflict on the standard error channel, syncs the task without the tag-derived dates, and keeps the tags and the dates the task already had. A weekday tag always points at that weekday's next occurrence, so `This Week` together with `Monday` on a Wednesday points at next week's Monday and the two tags do not overlap.
 
 Date-like tags outside the list above, such as `This Weekend`, `This Quarter`, `This Year` or `Someday`, stay ordinary tags and never change the dates. `This Weekend` is not one of the relative tags TaskBridge resolves, so a single weekend day is scheduled with the `Saturday` or `Sunday` weekday tag; a task carrying both of those weekdays has no day in common, so it is reported as a conflict. See [docs/omnifocus-date-tags.md](docs/omnifocus-date-tags.md) for the full contract.
+
+With `debug` enabled in `config/settings.yml`, TaskBridge reports the window that each task's date tags resolved to.
 
 ## Github Setup
 

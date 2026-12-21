@@ -37,6 +37,14 @@ module Omnifocus
       tag_windows.size > 1 && window.nil?
     end
 
+    # The resolved scheduling window as a readable range, e.g.
+    # "2026-04-13 00:00:00.000000 UTC..2026-04-17 23:59:59.999999 UTC".
+    # It is nil when the task has no supported date tag or its date tags do
+    # not resolve to a single window.
+    def window_description
+      window&.to_s
+    end
+
     # The description of the date tags and the ranges they resolve to, used
     # in the conflict report, e.g.
     # "Today (2026-04-08 00:00:00.000000 UTC..2026-04-08 23:59:59.999999 UTC)
