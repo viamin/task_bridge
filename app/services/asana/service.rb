@@ -228,9 +228,12 @@ module Asana
 
     private
 
+    # The primary source resolves the schedule of the tasks it syncs to, so
+    # a task whose date tags conflict leaves a date on this service that the
+    # primary no longer carries. The date is reconciled with the primary's
+    # own schedule before the newer item is synced on.
     def reconcile_primary_schedule(primary_item, target_item)
-      return unless primary_item.respond_to?(:authoritative_conflict_date?) &&
-                    primary_item.authoritative_conflict_date?(:due_date)
+      return unless primary_item.authoritative_conflict_date?(:due_date)
 
       desired_due = primary_item.due_date&.to_date
       return if target_item.due_at.nil? && target_item.due_date&.to_date == desired_due

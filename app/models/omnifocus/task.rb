@@ -44,6 +44,14 @@ module Omnifocus
   class Task < Base::SyncItem
     UNAVAILABLE_SCHEDULE_DATE = Object.new.freeze
 
+    # The OmniFocus property that carries each of the dates the task holds
+    # itself. The task's own defer date is its `defer_date` property, and
+    # its own due date is its `due_date` property.
+    EXPLICIT_DATE_PROPERTIES = {
+      start_date: :defer_date,
+      due_date: :due_date
+    }.freeze
+
     attr_accessor :omnifocus_task
     attr_reader :estimated_minutes, :tags, :project, :sub_item_count, :sub_items
 
@@ -85,6 +93,10 @@ module Omnifocus
       OpenStruct.new(get: external_id)
     end
 
+    # True when the date tags of this task conflicted for the given field
+    # and this task is the primary source. Only the primary source decides
+    # the schedule of the services it syncs to, so only it can authorize a
+    # downstream service to clear a date.
     def authoritative_conflict_date?(field)
       @observed_conflict_dates&.include?(field) &&
         Base::Service.normalized_service_name(options[:primary]) == service_name
@@ -230,9 +242,16 @@ module Omnifocus
       schedule = DateTagSchedule.new(tags: @tags)
       return keep_explicit_dates(schedule) if schedule.conflict?
 
-      self.start_date = explicit_start_date || schedule.defer_date
-      self.due_date = explicit_due_date || schedule.due_date
+      self.start_date = explicit_date(:start_date) || schedule.defer_date
+      self.due_date = explicit_date(:due_date) || schedule.due_date
       report_resolved_window(schedule)
+    end
+
+    # The date the task carries itself for the given field, or nil when it
+    # carries none. The unavailable marker tells a read that failed apart
+    # from a date that is simply absent.
+    def explicit_date(field, unavailable: nil)
+      read_external_attribute(omnifocus_task, EXPLICIT_DATE_PROPERTIES.fetch(field), unavailable:)
     end
 
     # The window the date tags resolved to, on the debug channel. It is only
@@ -250,24 +269,27 @@ module Omnifocus
     def keep_explicit_dates(schedule)
       report_date_tag_conflict(schedule)
       @observed_conflict_dates = []
-      self.start_date = read_conflicting_date(:start_date, :defer_date)
-      self.due_date = read_conflicting_date(:due_date, :due_date)
+      self.start_date = conflicting_date(:start_date)
+      self.due_date = conflicting_date(:due_date)
     end
 
-    def read_conflicting_date(field, source_attribute)
-      value = read_external_attribute(omnifocus_task, source_attribute, unavailable: UNAVAILABLE_SCHEDULE_DATE)
+    # The date the task carries itself for the given field, and the record of
+    # whether that date could be read at all. A date that could not be read
+    # does not authorize a downstream clear, so only the fields that were
+    # read are recorded as conflicting.
+    def conflicting_date(field)
+      value = explicit_date(field, unavailable: UNAVAILABLE_SCHEDULE_DATE)
       return if value.equal?(UNAVAILABLE_SCHEDULE_DATE)
 
-      @observed_conflict_dates << field if value.nil? || self.class.type_for_attribute(field.to_s).cast(value).present?
+      @observed_conflict_dates << field if value.nil? || carries_date?(field, value)
       value
     end
 
-    def explicit_start_date
-      read_external_attribute(omnifocus_task, :defer_date)
-    end
-
-    def explicit_due_date
-      read_external_attribute(omnifocus_task, :due_date)
+    # True when the value the task carries is a date it really holds. A value
+    # that does not cast to a date is not an explicit date, so it must not
+    # authorize a downstream clear either.
+    def carries_date?(field, value)
+      self.class.type_for_attribute(field.to_s).cast(value).present?
     end
 
     # The conflicting date tags and the ranges they resolve to. The schedule

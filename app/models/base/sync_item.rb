@@ -63,6 +63,10 @@ module Base
     # whenever the item is observed again, so a later absence is a new fact.
     DISAPPEARANCE_MARKER_KEY = "disappearance"
 
+    # The date fields a target service can clear when the source reports a
+    # conflict for them.
+    CLEARABLE_DATE_FIELDS = %i[due_date start_date].freeze
+
     attr_reader :tags, :debug_data
 
     delegate :external_attribute_map, :attribute_map, :read_external_attribute, to: :class
@@ -170,6 +174,24 @@ module Base
 
     def incomplete?
       !completed?
+    end
+
+    # True when the source reports an authoritative date conflict for the
+    # given field, which is the case when the source resolves a schedule
+    # from the item's own tags and those tags do not agree. The sources
+    # that resolve no schedule never report one.
+    def authoritative_conflict_date?(_field)
+      false
+    end
+
+    # True when a target service may clear the date it holds for the given
+    # field: the source reports a date conflict for the field, and the item
+    # carries no explicit date of its own for it. A source that does not
+    # report a conflict never authorizes a clear.
+    def clears_conflict_date?(field)
+      return false unless CLEARABLE_DATE_FIELDS.include?(field)
+
+      authoritative_conflict_date?(field) && public_send(field).nil?
     end
 
     # no, this is a list of attributes that are always there, it's a list of
@@ -419,6 +441,9 @@ module Base
       # and completion_indicator_attributes (completed, status) — the latter are
       # needed because sync.rake grouping calls incomplete? on items read with
       # only_modified_dates: true.
+      # The unavailable value is returned when the read could not be completed
+      # at all, which is a different thing from a read that produced no value:
+      # a caller that has to tell the two apart passes a marker of its own.
       def read_external_attribute(external_data, attribute, only_modified_dates: false, attribute_key: nil, unavailable: nil)
         return if attribute.nil?
         return if only_modified_dates && attribute_key &&

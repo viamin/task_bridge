@@ -368,6 +368,9 @@ module Base
 
     private
 
+    # Reconciles the schedule of the target item with the schedule of the
+    # primary item when the primary reports a date conflict. The services
+    # that hold no schedule of their own leave it alone.
     def reconcile_primary_schedule(_primary_item, _target_item); end
 
     def configured_sync_started_at
