@@ -59,9 +59,14 @@ RSpec.describe "the Pact dependency lockfile" do
     expect(platforms).to include(*ffi_platforms)
   end
 
+  it "locks the Pact FFI build required by the RSpec CI runner" do
+    expect(rspec_runner).to eq("ubuntu-latest")
+    expect(lockfile.platforms.map(&:to_s)).to include("x86_64-linux")
+    expect(pact_ffi_builds).to include("pact-ffi-#{pact_ffi_version}-x86_64-linux")
+  end
+
   macos_platforms.each do |platform|
-    it "locks the #{platform} Pact FFI build required by the RSpec CI runner" do
-      expect(rspec_runner).to eq("macos-latest")
+    it "locks the #{platform} Pact FFI build required for local macOS development" do
       expect(lockfile.platforms.map(&:to_s)).to include(platform)
       expect(pact_ffi_builds).to include("pact-ffi-#{pact_ffi_version}-#{platform}")
     end
