@@ -88,14 +88,18 @@ module GoogleTasks
       end
 
       # https://github.com/googleapis/google-api-ruby-client/blob/main/google-api-client/generated/google/apis/tasks_v1/classes.rb#L26
-      def from_external(external_task, skip_reclaim: false)
-        {
+      def from_external(external_task, skip_reclaim: false, update: false)
+        data = {
           completed: external_task.completed_at&.to_date&.rfc3339,
           due: external_task.due_date&.to_date&.rfc3339,
           notes: external_task.notes_content,
           status: external_task.completed? ? "completed" : "needsAction",
           title: external_task.title + Reclaim::Task.title_addon(external_task, skip: skip_reclaim).to_s
         }.compact
+        if update && external_task.respond_to?(:authoritative_conflict_date?)
+          data[:due] = nil if external_task.due_date.nil? && external_task.authoritative_conflict_date?(:due_date)
+        end
+        data
       end
     end
   end

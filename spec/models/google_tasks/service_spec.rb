@@ -171,7 +171,7 @@ RSpec.describe "GoogleTasks::Service" do
 
     before do
       allow(service).to receive(:tasklist).and_return(tasklist)
-      allow(GoogleTasks::Task).to receive(:from_external).with(external_task).and_return(updated_task_payload)
+      allow(GoogleTasks::Task).to receive(:from_external).with(external_task, update: true).and_return(updated_task_payload)
       allow(google_task).to receive(:sync_notes_from).with(external_task).and_return("Updated notes")
       allow(Google::Apis::TasksV1::Task).to receive(:new).with(**updated_task_payload, notes: "Updated notes").and_return(updated_google_task)
       allow(tasks_service).to receive(:patch_task).with("task-list-id", "google-task-id", updated_google_task)
@@ -188,6 +188,20 @@ RSpec.describe "GoogleTasks::Service" do
       service.update_item(google_task, external_task)
 
       expect(google_task).to have_received(:sync_notes_from).with(external_task)
+    end
+
+    context "when the primary explicitly clears the due date" do
+      let(:updated_task_payload) { { title: "Updated title", due: nil } }
+
+      it "includes JSON null in the PATCH body" do
+        expect(tasks_service).to receive(:patch_task) do |list_id, task_id, body, options:|
+          expect([list_id, task_id]).to eq(["task-list-id", "google-task-id"])
+          expect(JSON.parse(body)).to include("due" => nil, "notes" => "Updated notes")
+          expect(options).to include(skip_serialization: true)
+        end
+
+        subject
+      end
     end
 
     context "when the remote task id is missing" do

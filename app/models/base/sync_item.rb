@@ -419,7 +419,7 @@ module Base
       # and completion_indicator_attributes (completed, status) — the latter are
       # needed because sync.rake grouping calls incomplete? on items read with
       # only_modified_dates: true.
-      def read_external_attribute(external_data, attribute, only_modified_dates: false, attribute_key: nil)
+      def read_external_attribute(external_data, attribute, only_modified_dates: false, attribute_key: nil, unavailable: nil)
         return if attribute.nil?
         return if only_modified_dates && attribute_key &&
                   !modified_date_attributes.include?(attribute_key) &&
@@ -427,9 +427,11 @@ module Base
                   !completion_indicator_attributes.include?(attribute_key)
 
         value = if external_data.is_a? Hash
-          external_data.fetch(attribute) { external_data.fetch(attribute.to_s) { external_data.fetch(attribute.to_sym, nil) } }
+          external_data.fetch(attribute) { external_data.fetch(attribute.to_s) { external_data.fetch(attribute.to_sym, unavailable) } }
         elsif external_data.respond_to?(attribute.to_sym)
           external_data.send(attribute.to_sym)
+        else
+          unavailable
         end
         value = value.get if value.respond_to?(:get)
         value == :missing_value ? nil : value
@@ -439,7 +441,7 @@ module Base
         # run from crashing.
         raise unless stale_applescript_reference?(e)
 
-        nil
+        unavailable
       end
 
       def attribute_map

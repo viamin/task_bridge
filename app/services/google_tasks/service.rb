@@ -99,8 +99,15 @@ module GoogleTasks
       target_tasklist = tasklist!
 
       debug("existing_task: #{google_task.pretty_inspect}", options[:debug])
-      updated_task_json = GoogleTasks::Task.from_external(external_task)
+      updated_task_json = GoogleTasks::Task.from_external(external_task, update: true)
       updated_task_json[:notes] = google_task.sync_notes_from(external_task)
+      if updated_task_json.key?(:due) && updated_task_json[:due].nil?
+        # Keep the explicit null in the JSON Merge Patch through SDK serialization.
+        tasks_service.patch_task(target_tasklist.id, external_task_id_for(google_task), updated_task_json.to_json,
+          options: { skip_serialization: true })
+        return updated_task_json
+      end
+
       updated_task = Google::Apis::TasksV1::Task.new(**updated_task_json)
       debug("updated_task: #{updated_task.pretty_inspect}", options[:debug])
       # https://github.com/googleapis/google-api-ruby-client/blob/main/google-api-client/generated/google/apis/tasks_v1/service.rb#L510
