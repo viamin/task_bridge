@@ -14,7 +14,13 @@ concurrency:
 
 jobs:
   rspec:
-    runs-on: macos-latest
+    # macOS arm64 hosted runners are capacity-constrained and the job can
+    # fail to be acquired at all ("The job was not acquired by Runner of
+    # type hosted even after multiple attempts"). The suite runs the same
+    # examples on any platform — macOS-only specs are tagged :no_ci and
+    # spec_helper.rb excludes them on non-darwin platforms — so run on the
+    # Linux pool, where hosted runner capacity is not a failure mode.
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
@@ -22,6 +28,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
+          ruby-version: "3.4"
           bundler-cache: true
 
       - name: Setup database
