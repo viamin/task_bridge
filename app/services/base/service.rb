@@ -123,6 +123,7 @@ module Base
         output = if newer_item.instance_of?(primary_service.item_class)
           update_item(older_item, newer_item)
         else
+          track_sync_error!(sync_errors, reconcile_primary_schedule(older_item, newer_item))
           primary_service.update_item(older_item, newer_item)
         end
         track_sync_error!(sync_errors, output)
@@ -366,6 +367,8 @@ module Base
     end
 
     private
+
+    def reconcile_primary_schedule(_primary_item, _target_item); end
 
     def configured_sync_started_at
       value = options[:sync_started_at]

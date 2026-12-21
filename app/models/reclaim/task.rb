@@ -133,9 +133,9 @@ module Reclaim
     end
 
     class << self
-      def from_external(external_task)
+      def from_external(external_task, update: false)
         time_chunks_required = external_task.estimated_minutes.present? ? (external_task.estimated_minutes / 15.0).ceil : 1 # defaults to 15 minutes
-        {
+        data = {
           alwaysPrivate: true,
           due: external_task.due_date&.iso8601,
           eventCategory: external_task.personal? ? "PERSONAL" : "WORK",
@@ -148,6 +148,11 @@ module Reclaim
           timeChunksRequired: time_chunks_required,
           title: external_task.title
         }.compact
+        if update && external_task.respond_to?(:authoritative_conflict_date?)
+          data[:due] = nil if external_task.due_date.nil? && external_task.authoritative_conflict_date?(:due_date)
+          data[:snoozeUntil] = nil if external_task.start_date.nil? && external_task.authoritative_conflict_date?(:start_date)
+        end
+        data
       end
 
       # generate a title addition that Reclaim can use to set additional settings

@@ -42,10 +42,13 @@ require "ostruct"
 module Omnifocus
   # A representation of an Omnifocus task
   class Task < Base::SyncItem
+    UNAVAILABLE_SCHEDULE_DATE = Object.new.freeze
+
     attr_accessor :omnifocus_task
     attr_reader :estimated_minutes, :tags, :project, :sub_item_count, :sub_items
 
     def read_original(only_modified_dates: false)
+      @observed_conflict_dates = nil
       super
       if only_modified_dates
         @sub_items = []
@@ -80,6 +83,11 @@ module Omnifocus
     # TODO: remove this?
     def id_
       OpenStruct.new(get: external_id)
+    end
+
+    def authoritative_conflict_date?(field)
+      @observed_conflict_dates&.include?(field) &&
+        Base::Service.normalized_service_name(options[:primary]) == service_name
     end
 
     def external_data
@@ -241,21 +249,23 @@ module Omnifocus
     # tag-derived dates.
     def keep_explicit_dates(schedule)
       report_date_tag_conflict(schedule)
-      self.start_date = explicit_start_date
-      self.due_date = explicit_due_date
+      @observed_conflict_dates = []
+      self.start_date = read_conflicting_date(:start_date, :defer_date)
+      self.due_date = read_conflicting_date(:due_date, :due_date)
     end
 
-    # The defer date the OmniFocus task carries, if any. It is read from the
-    # task itself and not from the column, so it can never be a date an
-    # earlier run derived from a tag. The defer date is not part of the
-    # external attribute map, so this is the only read of it.
+    def read_conflicting_date(field, source_attribute)
+      value = read_external_attribute(omnifocus_task, source_attribute, unavailable: UNAVAILABLE_SCHEDULE_DATE)
+      return if value.equal?(UNAVAILABLE_SCHEDULE_DATE)
+
+      @observed_conflict_dates << field if value.nil? || self.class.type_for_attribute(field.to_s).cast(value).present?
+      value
+    end
+
     def explicit_start_date
       read_external_attribute(omnifocus_task, :defer_date)
     end
 
-    # The due date the OmniFocus task carries, if any. It is read from the
-    # task itself for the same reason as the defer date: the due date is not
-    # part of the external attribute map, so the column would not hold it.
     def explicit_due_date
       read_external_attribute(omnifocus_task, :due_date)
     end
