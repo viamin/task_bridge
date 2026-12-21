@@ -210,6 +210,56 @@ RSpec.describe "Omnifocus::Task" do
       end
     end
 
+    context "when a previously synced date becomes ambiguous because tags conflict" do
+      let(:tags) { ["Today"] }
+
+      before { task.options = { primary: "Omnifocus" } }
+
+      def read_conflicting_dates(defer_date: nil, due_date: nil)
+        properties.tags = ["Today", "Next Week"].map { |name| OpenStruct.new(name:) }
+        properties.defer_date = defer_date
+        properties.due_date = due_date
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+      end
+
+      it "sends explicit clears on the second sync after sending derived dates on the first" do
+        expect(Asana::Task.from_external(task, update: true)).to include(due_on: "2026-04-08")
+        expect(Reclaim::Task.from_external(task, update: true)).to include(due: a_kind_of(String), snoozeUntil: a_kind_of(String))
+        expect(GoogleTasks::Task.from_external(task, update: true)).to include(due: Date.new(2026, 4, 8).rfc3339)
+
+        read_conflicting_dates
+
+        expect(Asana::Task.from_external(task, update: true)).to include(due_on: nil)
+        expect(Reclaim::Task.from_external(task, update: true)).to include(due: nil, snoozeUntil: nil)
+        expect(GoogleTasks::Task.from_external(task, update: true)).to include(due: nil)
+        expect(Asana::Task.from_external(task)).not_to have_key(:due_on)
+      end
+
+      it "keeps an explicit primary due date while clearing the absent defer date" do
+        explicit_due = Time.zone.local(2026, 4, 10, 17)
+        read_conflicting_dates(due_date: explicit_due)
+
+        expect(Reclaim::Task.from_external(task, update: true)).to include(due: explicit_due.iso8601, snoozeUntil: nil)
+        expect(Asana::Task.from_external(task, update: true)).to include(due_on: "2026-04-10")
+      end
+
+      it "omits the field when the primary due date was unavailable" do
+        read_conflicting_dates
+        allow(properties).to receive(:due_date).and_raise(make_stale_reference_error)
+        expect { task.read_original }.to output(/conflict/i).to_stderr
+
+        expect(Asana::Task.from_external(task, update: true)).not_to have_key(:due_on)
+        expect(Reclaim::Task.from_external(task, update: true)).not_to have_key(:due)
+      end
+
+      it "does not clear dates when OmniFocus is secondary" do
+        task.options = { primary: "Asana" }
+        read_conflicting_dates
+
+        expect(Asana::Task.from_external(task, update: true)).not_to have_key(:due_on)
+      end
+    end
+
     context "with conflicting date tags" do
       let(:tags) { ["Today", "Next Week"] }
       let(:defer_initial_read) { true }
