@@ -82,20 +82,23 @@ and that setting does not exist yet. When it lands it will surface as
   the supported vocabulary (relative, weekday and month-of-year tags) and the
   range each tag resolves to are specified in `docs/omnifocus-date-tags.md`.
   The tags are read from the OmniFocus task, so they resolve the same way
-  over either backend. An explicit defer or due date always wins; tags
-  outside the supported vocabulary stay ordinary tags. Date tags whose ranges
-  do not overlap are reported as a conflict on the standard error channel, and
-  the task syncs without the tag-derived dates, keeping the dates and the tags
-  it carries.
+  over either backend. An explicit defer or due date always wins, and the tag
+  fills the other field even when the date the task carries lies outside the
+  tag's range; tags outside the supported vocabulary stay ordinary tags. Date
+  tags whose ranges do not overlap are reported as a conflict on the standard
+  error channel, and the task syncs without the tag-derived dates, keeping the
+  dates and the tags it carries.
 - The resolved dates are the item's defer and due dates, so the snapshot
   publishes them like the dates the task carries itself. They reach the
   targets that support the corresponding field: Reclaim `snoozeUntil` and
   `due`, Google Tasks `due` (date only), and Asana `due_on` (Asana does not
   write a start date, so it receives the due date only).
 - The tags are resolved on the OmniFocus task, so the window travels with it
-  to the services that task syncs to. That happens when OmniFocus is the
-  primary service; with another primary service, OmniFocus receives the
-  primary's items and its own date tags do not change the schedule.
+  to the services that task syncs to. It always reaches them when OmniFocus
+  is the primary service. With another primary service the resolved dates are
+  part of the OmniFocus task's own state and behave like the dates it carries
+  itself: in a two-way sync the newer of the two items wins, so they reach the
+  primary service when the OmniFocus task is the newer of the pair.
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common
