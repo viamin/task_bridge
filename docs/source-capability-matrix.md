@@ -94,11 +94,14 @@ and that setting does not exist yet. When it lands it will surface as
   `due`, Google Tasks `due` (date only), and Asana `due_on` (Asana does not
   write a start date, so it receives the due date only).
 - The tags are resolved on the OmniFocus task, so the window travels with it
-  to the services that task syncs to. It always reaches them when OmniFocus
-  is the primary service. With another primary service the resolved dates are
-  part of the OmniFocus task's own state and behave like the dates it carries
-  itself: in a two-way sync the newer of the two items wins, so they reach the
-  primary service when the OmniFocus task is the newer of the pair.
+  to the services that task syncs to. The services that sync one way from the
+  primary (Reclaim, Google Tasks) take the primary's item as the source, so
+  the window always reaches them when OmniFocus is the primary service. Asana
+  syncs both ways and the newer of the two items wins, so the window reaches
+  Asana when the OmniFocus task is the newer of the pair. With another primary
+  service, OmniFocus receives that service's items and its own date tags do
+  not change the schedule; the resolved dates stay on the OmniFocus task, as
+  the defer and due dates it carries itself.
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common
