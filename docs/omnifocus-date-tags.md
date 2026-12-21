@@ -55,3 +55,12 @@ requires a new owner decision, not an implementation detail.
 - Resolved dates propagate to every configured target that supports the
   corresponding field (Reclaim `snoozeUntil`/`due`; Asana `due_on` — Asana
   does not map a start date on creation today).
+
+### Previously synced dates after a conflict
+
+When OmniFocus is primary and supported date tags conflict, the next update
+clears a downstream scheduling field if the corresponding explicit primary
+date was successfully read and is absent. Successfully read explicit dates
+still take precedence independently. A failed or incomplete read does not
+authorize a clear. When OmniFocus is secondary, its tag conflict does not
+clear dates on the primary service. Clear only the fields each target supports.
