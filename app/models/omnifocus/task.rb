@@ -225,16 +225,16 @@ module Omnifocus
       self.due_date = explicit_due_date
     end
 
-    # The defer date the OmniFocus task carries, if any. The superclass read
-    # the task's own defer_date property into the column before this ran, so
-    # the column holds the task's own date here - never a date that an
+    # The defer date the OmniFocus task carries, if any. It is read from the
+    # task itself and not from the column, so it can never be a date an
     # earlier run derived from a tag.
     def explicit_start_date
-      start_date
+      read_external_attribute(omnifocus_task, :defer_date)
     end
 
-    # The due date the OmniFocus task carries, if any. The due date is not
-    # part of the external attribute map, so it is read from the task here.
+    # The due date the OmniFocus task carries, if any. It is read from the
+    # task itself for the same reason as the defer date: the due date is not
+    # part of the external attribute map, so the column would not hold it.
     def explicit_due_date
       read_external_attribute(omnifocus_task, :due_date)
     end
