@@ -171,7 +171,11 @@ module Asana
 
     def update_item(asana_task, external_task)
       debug("asana_task: #{asana_task.title}", options[:debug])
-      task_data = Task.from_external(external_task)
+      task_data = Task.from_external(external_task, update: true)
+      if task_data.key?(:due_on) && task_data[:due_on].nil? && asana_task.due_at.present?
+        task_data.delete(:due_on)
+        task_data[:due_at] = nil
+      end
       task_data[:notes] = asana_task.sync_notes_from(external_task)
       request_body = {
         query: { opt_fields: Task.requested_fields.join(",") },
@@ -223,6 +227,17 @@ module Asana
     end
 
     private
+
+    def reconcile_primary_schedule(primary_item, target_item)
+      return unless primary_item.respond_to?(:authoritative_conflict_date?) &&
+        primary_item.authoritative_conflict_date?(:due_date)
+
+      desired_due = primary_item.due_date&.to_date
+      return if target_item.due_at.nil? && target_item.due_date&.to_date == desired_due
+
+      field = desired_due.nil? && target_item.due_at.present? ? :due_at : :due_on
+      patch_item(target_item, data: { field => desired_due&.iso8601 })
+    end
 
     def deleted_finding
       Disappearance::Finding.new(

@@ -74,7 +74,7 @@ module Reclaim
 
     def update_item(reclaim_task, external_task)
       debug("reclaim_task: #{reclaim_task.title}", options[:debug])
-      task_data = Reclaim::Task.from_external(external_task)
+      task_data = Reclaim::Task.from_external(external_task, update: true)
       task_data[:notes] = reclaim_task.sync_notes_from(external_task)
       request_body = { body: task_data.to_json }
       if options[:pretend]

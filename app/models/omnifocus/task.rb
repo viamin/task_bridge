@@ -42,46 +42,13 @@ require "ostruct"
 module Omnifocus
   # A representation of an Omnifocus task
   class Task < Base::SyncItem
-    WEEKDAY_TAGS = %w[
-      Monday
-      Tuesday
-      Wednesday
-      Thursday
-      Friday
-      Saturday
-      Sunday
-    ].freeze
-
-    MONTH_TAGS = [
-      "01 - January",
-      "02 - February",
-      "03 - March",
-      "04 - April",
-      "05 - May",
-      "06 - June",
-      "07 - July",
-      "08 - August",
-      "09 - September",
-      "10 - October",
-      "11 - November",
-      "12 - December"
-    ].freeze
-
-    RELATIVE_TIME_TAGS = [
-      "Today",
-      "Tomorrow",
-      "This Week",
-      "Next Week",
-      "This Month",
-      "Next Month"
-    ].freeze
-
-    TIME_TAGS = WEEKDAY_TAGS + MONTH_TAGS + RELATIVE_TIME_TAGS
+    UNAVAILABLE_SCHEDULE_DATE = Object.new.freeze
 
     attr_accessor :omnifocus_task
     attr_reader :estimated_minutes, :tags, :project, :sub_item_count, :sub_items
 
     def read_original(only_modified_dates: false)
+      @observed_conflict_dates = nil
       super
       if only_modified_dates
         @sub_items = []
@@ -99,7 +66,7 @@ module Omnifocus
 
       @tags = read_external_attribute(omnifocus_task, :tags)
       @tags = @tags.map { |tag| read_external_attribute(tag, :name) } unless @tags.nil?
-      self.due_date = date_from_tags(omnifocus_task, @tags)
+      apply_date_tags
       @sub_items = read_external_attribute(omnifocus_task, :tasks)&.filter_map do |sub_item|
         external_id = self.class.read_external_attribute(sub_item, self.class.external_attribute_map[:external_id])
         next if external_id.blank?
@@ -116,6 +83,11 @@ module Omnifocus
     # TODO: remove this?
     def id_
       OpenStruct.new(get: external_id)
+    end
+
+    def authoritative_conflict_date?(field)
+      @observed_conflict_dates&.include?(field) &&
+        Base::Service.normalized_service_name(options[:primary]) == service_name
     end
 
     def external_data
@@ -223,9 +195,15 @@ module Omnifocus
         {
           external_id: "id_",
           completed_at: "completion_date",
+          # The task's own dates are read by apply_date_tags, which has to
+          # know which of them the task carries before it fills the rest in
+          # from the date tags. The map decides which attributes may be
+          # written back to OmniFocus, and a due date is never written back.
           due_date: nil,
           notes: "note",
           source_created_at: "creation_date",
+          # The defer date is written back to OmniFocus, so it stays in the
+          # map even though apply_date_tags reads it from the task.
           start_date: "defer_date",
           status: nil,
           tags: nil,
@@ -233,25 +211,86 @@ module Omnifocus
           last_modified: "modification_date"
         }
       end
+
+      # The defer date is not read through the attribute map: apply_date_tags
+      # reads it from the task, so that the dates the task carries itself are
+      # read from the task exactly once.
+      def external_attribute_map
+        super.except(:start_date)
+      end
     end
 
     private
 
-    # Creates a due date from a tag if there isn't a due date
-    def date_from_tags(task, tags)
-      task_due_date = read_external_attribute(task, :due_date)
-      return task_due_date unless task_due_date.nil?
-      return if tags.blank?
+    # Fills in the defer and due dates that the task's date tags resolve to.
+    # Explicit OmniFocus dates always win; the tags only fill the fields that
+    # are still missing. Date tags that do not overlap are reported and leave
+    # both fields to the explicit dates.
+    def apply_date_tags
+      schedule = DateTagSchedule.new(tags: @tags)
+      return keep_explicit_dates(schedule) if schedule.conflict?
 
-      tag = (tags & TIME_TAGS).first
-      date = Chronic.parse(tag)
-      return if date.nil?
+      self.start_date = explicit_start_date || schedule.defer_date
+      self.due_date = explicit_due_date || schedule.due_date
+      report_resolved_window(schedule)
+    end
 
-      if date < Time.now
-        date += 1.week if tags.intersect?(WEEKDAY_TAGS)
-        date += 1.year if tags.intersect?(MONTH_TAGS)
-      end
-      date
+    # The window the date tags resolved to, on the debug channel. It is only
+    # reported when there is one: a task without date tags has no window.
+    def report_resolved_window(schedule)
+      window = schedule.window_description
+      return if window.nil?
+
+      debug("Resolved the date tags #{schedule.date_tags_description} of #{task_label_for_report} to #{window}", options[:debug])
+    end
+
+    # A conflicting tag combination leaves both fields to the dates the task
+    # carries itself: the conflict is reported and the task syncs without
+    # tag-derived dates.
+    def keep_explicit_dates(schedule)
+      report_date_tag_conflict(schedule)
+      @observed_conflict_dates = []
+      self.start_date = read_conflicting_date(:start_date, :defer_date)
+      self.due_date = read_conflicting_date(:due_date, :due_date)
+    end
+
+    def read_conflicting_date(field, source_attribute)
+      value = read_external_attribute(omnifocus_task, source_attribute, unavailable: UNAVAILABLE_SCHEDULE_DATE)
+      return if value.equal?(UNAVAILABLE_SCHEDULE_DATE)
+
+      @observed_conflict_dates << field if value.nil? || self.class.type_for_attribute(field.to_s).cast(value).present?
+      value
+    end
+
+    def explicit_start_date
+      read_external_attribute(omnifocus_task, :defer_date)
+    end
+
+    def explicit_due_date
+      read_external_attribute(omnifocus_task, :due_date)
+    end
+
+    # The conflicting date tags and the ranges they resolve to. The schedule
+    # describes the tags, this report only says which task they belong to.
+    # The tags are reported together with their ranges, so the report says
+    # that they have no window in common: that is what a conflict is, and it
+    # stays true however many tags the task carries.
+    def report_date_tag_conflict(schedule)
+      warn "[Omnifocus] Date tag conflict on task #{task_label_for_report}: " \
+           "the date tags #{schedule.conflict_description} have no window in common; " \
+           "syncing without tag-derived dates"
+    end
+
+    # The title and the external id identify the task the report is about.
+    # The title is quoted so that a multi-word title cannot be read as part
+    # of the id, and the whitespace is squashed so a title that spans
+    # several lines cannot split the report across several log lines.
+    def task_label_for_report
+      task_title = title.presence&.squish
+      task_id = external_id.presence&.squish
+      return "unknown task" if task_title.blank? && task_id.blank?
+
+      [task_title&.inspect, task_id].compact.join(" ")
     end
   end
 end

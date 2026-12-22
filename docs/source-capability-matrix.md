@@ -45,8 +45,8 @@ per-source rationale are documented in
 
 | Capability | OmniFocus | Asana | GitHub | Google Tasks | Reminders | Reclaim | Instapaper | Google Keep |
 |---|---|---|---|---|---|---|---|---|
-| Due date/time | yes | yes (date + time) | no | yes (date only) | yes (all-day date; timed date not extracted) | yes | no | no |
-| Defer/start date/time | yes (`defer_date`) | yes (premium field) | no | no | partial (`remind_me_date`, a notification time, maps to `start_date`) | yes (`snoozeUntil`) | no | no |
+| Due date/time | yes (explicit, or resolved from date tags) | yes (date + time) | no | yes (date only) | yes (all-day date; timed date not extracted) | yes | no | no |
+| Defer/start date/time | yes (`defer_date`, or resolved from date tags) | yes (premium field) | no | no | partial (`remind_me_date`, a notification time, maps to `start_date`) | yes (`snoozeUntil`) | no | no |
 | Estimated duration | yes (`estimated_minutes`) | no | no | no | no | yes, as 15-minute chunks in `metadata` | yes (computed read time, when full text is fetched) | no |
 | Priority/flag | flag yes | flag via `hearted` | no | no | yes (mapped `none`/`low`/`medium`/`high`; raw value in `metadata`) | no (source `priority` not read) | no | no |
 | Project/area/list/section | yes (project name) | yes (project + section names and gids, workspace gid/name in `metadata`) | yes (repo short name; full `owner/name` in `metadata`) | yes (list title/id in `metadata`) | yes (list name in `metadata`; `project` via configured list map) | no | yes (folder in `metadata`; configured `project`) | yes (note title; note id + list path in `metadata`) |
@@ -75,11 +75,33 @@ and that setting does not exist yet. When it lands it will surface as
 
 ### OmniFocus
 
-- Read over AppleScript (macOS only). Creation, modification, completion,
-  defer, and due dates are all available; `estimated_minutes` and the flag
-  are extracted.
-- Tag-derived due dates (weekday/month/relative tags) are applied when the
-  task has no explicit due date.
+- Read over AppleScript (macOS only) or over OmniFocus for the Web.
+  Creation, modification, completion, defer, and due dates are all available;
+  `estimated_minutes` and the flag are extracted.
+- Date tags fill in the defer and due dates the task does not carry itself:
+  the supported vocabulary (relative, weekday and month-of-year tags) and the
+  range each tag resolves to are specified in `docs/omnifocus-date-tags.md`.
+  The tags are read from the OmniFocus task, so they resolve the same way
+  over either backend. An explicit defer or due date always wins, and the tag
+  fills the other field even when the date the task carries lies outside the
+  tag's range; tags outside the supported vocabulary stay ordinary tags. Date
+  tags whose ranges do not overlap are reported as a conflict on the standard
+  error channel, and the task syncs without the tag-derived dates, keeping the
+  dates and the tags it carries.
+- The resolved dates are the item's defer and due dates, so the snapshot
+  publishes them like the dates the task carries itself. They reach the
+  targets that support the corresponding field: Reclaim `snoozeUntil` and
+  `due`, Google Tasks `due` (date only), and Asana `due_on` (Asana does not
+  write a start date, so it receives the due date only).
+- The tags are resolved on the OmniFocus task, so the window travels with it
+  to the services that task syncs to. The services that sync one way from the
+  primary (Reclaim, Google Tasks) take the primary's item as the source, so
+  the window always reaches them when OmniFocus is the primary service. Asana
+  syncs both ways and the newer of the two items wins, so the window reaches
+  Asana when the OmniFocus task is the newer of the pair. With another primary
+  service, OmniFocus receives that service's items and its own date tags do
+  not change the schedule; the resolved dates stay on the OmniFocus task, as
+  the defer and due dates it carries itself.
 - The AppleScript `dropped`/`effectively_dropped` properties exist but are
   not read, so the snapshot status is only ever `open`/`completed`.
 - No adapter-specific `metadata` is emitted; all read fields fit the common

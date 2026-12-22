@@ -117,8 +117,8 @@ module Asana
     end
 
     class << self
-      def from_external(external_item)
-        {
+      def from_external(external_item, update: false)
+        data = {
           completed: external_item.completed?,
           due_at: external_item.due_at&.iso8601,
           due_on: external_item.due_date&.to_date&.iso8601,
@@ -128,6 +128,10 @@ module Asana
           # start_at is a "premium" feature, apparently
           # start_at: external_item.start_date&.iso8601
         }.compact
+        if update && external_item.respond_to?(:authoritative_conflict_date?)
+          data[:due_on] = nil if !data.key?(:due_at) && external_item.due_date.nil? && external_item.authoritative_conflict_date?(:due_date)
+        end
+        data
       end
 
       def requested_fields(only_modified_dates: false)

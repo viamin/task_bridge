@@ -22,6 +22,23 @@ RSpec.describe Asana::Service, :full_options do
     allow(logger).to receive(:last_synced).and_return(Time.now - 1.hour)
   end
 
+  describe "#sync_with_primary when Asana has the newer task" do
+    it "clears the Asana due date without changing the normal metadata sync direction" do
+      primary = instance_double(Omnifocus::Service, item_class: Omnifocus::Task)
+      primary_task = instance_double(Omnifocus::Task, authoritative_conflict_date?: true, due_date: nil)
+      target_task = Asana::Task.new(external_id: "asana-123", due_date: Time.zone.local(2026, 4, 8))
+      allow(service).to receive(:should_sync?).and_return(true)
+      allow(primary).to receive(:items_to_sync).with(tags: [service.service_name]).and_return([primary_task])
+      allow(service).to receive(:paired_items).with([primary_task], [target_task]).and_return([[primary_task, target_task]])
+      allow(service).to receive(:persist_sync_collection_for)
+
+      expect(service).to receive(:patch_item).with(target_task, data: { due_on: nil })
+      expect(primary).to receive(:update_item).with(primary_task, target_task)
+
+      service.sync_with_primary(primary, service_items: [target_task])
+    end
+  end
+
   describe "#update_item adding sync IDs on title match" do
     let(:asana_task_json) { JSON.parse(File.read(File.expand_path(File.join(__dir__, "..", "..", "fixtures", "asana_task.json")))) }
     let(:asana_task) { Asana::Task.new(asana_task: asana_task_json, options: options).tap(&:read_original) }

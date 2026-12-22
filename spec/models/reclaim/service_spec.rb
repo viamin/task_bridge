@@ -50,10 +50,23 @@ RSpec.describe "Reclaim::Service" do
     end
 
     before do
-      allow(Reclaim::Task).to receive(:from_external).with(external_task).and_return(task_data)
+      allow(Reclaim::Task).to receive(:from_external).with(external_task, update: true).and_return(task_data)
       allow(reclaim_task).to receive(:sync_notes_from).with(external_task).and_return(merged_notes)
       allow(HTTParty).to receive(:patch).and_return(httparty_success_mock)
       allow(service).to receive(:update_sync_data)
+    end
+
+    context "when the primary explicitly clears its scheduling fields" do
+      let(:task_data) { { title: "Updated title", due: nil, snoozeUntil: nil } }
+
+      it "keeps the nulls in the PATCH body" do
+        expect(HTTParty).to receive(:patch) do |_url, options|
+          expect(JSON.parse(options[:body])).to include("due" => nil, "snoozeUntil" => nil)
+          httparty_success_mock
+        end
+
+        subject
+      end
     end
 
     it "merges source content with this task's sync IDs into the PATCH payload" do
