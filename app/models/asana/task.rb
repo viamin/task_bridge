@@ -128,12 +128,9 @@ module Asana
           # start_at is a "premium" feature, apparently
           # start_at: external_item.start_date&.iso8601
         }.compact
-        # A date the source no longer carries is cleared on the target, but
-        # only the date the target holds as a plain date: a target that
-        # carries a due date with a time keeps it.
-        clears_due_on = update && external_item.respond_to?(:clears_conflict_date?) &&
-                        !data.key?(:due_at) && external_item.clears_conflict_date?(:due_date)
-        data[:due_on] = nil if clears_due_on
+        if update && external_item.respond_to?(:authoritative_conflict_date?)
+          data[:due_on] = nil if !data.key?(:due_at) && external_item.due_date.nil? && external_item.authoritative_conflict_date?(:due_date)
+        end
         data
       end
 

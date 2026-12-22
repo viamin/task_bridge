@@ -96,7 +96,9 @@ module GoogleTasks
           status: external_task.completed? ? "completed" : "needsAction",
           title: external_task.title + Reclaim::Task.title_addon(external_task, skip: skip_reclaim).to_s
         }.compact
-        data[:due] = nil if update && external_task.respond_to?(:clears_conflict_date?) && external_task.clears_conflict_date?(:due_date)
+        if update && external_task.respond_to?(:authoritative_conflict_date?)
+          data[:due] = nil if external_task.due_date.nil? && external_task.authoritative_conflict_date?(:due_date)
+        end
         data
       end
     end

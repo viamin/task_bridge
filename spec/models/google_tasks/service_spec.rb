@@ -195,7 +195,7 @@ RSpec.describe "GoogleTasks::Service" do
 
       it "includes JSON null in the PATCH body" do
         expect(tasks_service).to receive(:patch_task) do |list_id, task_id, body, options:|
-          expect([list_id, task_id]).to eq(%w[task-list-id google-task-id])
+          expect([list_id, task_id]).to eq(["task-list-id", "google-task-id"])
           expect(JSON.parse(body)).to include("due" => nil, "notes" => "Updated notes")
           expect(options).to include(skip_serialization: true)
         end

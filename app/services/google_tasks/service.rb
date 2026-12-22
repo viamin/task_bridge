@@ -104,7 +104,7 @@ module GoogleTasks
       if updated_task_json.key?(:due) && updated_task_json[:due].nil?
         # Keep the explicit null in the JSON Merge Patch through SDK serialization.
         tasks_service.patch_task(target_tasklist.id, external_task_id_for(google_task), updated_task_json.to_json,
-                                 options: { skip_serialization: true })
+          options: { skip_serialization: true })
         return updated_task_json
       end
 

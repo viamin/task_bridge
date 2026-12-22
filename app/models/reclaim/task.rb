@@ -148,9 +148,9 @@ module Reclaim
           timeChunksRequired: time_chunks_required,
           title: external_task.title
         }.compact
-        if update && external_task.respond_to?(:clears_conflict_date?)
-          data[:due] = nil if external_task.clears_conflict_date?(:due_date)
-          data[:snoozeUntil] = nil if external_task.clears_conflict_date?(:start_date)
+        if update && external_task.respond_to?(:authoritative_conflict_date?)
+          data[:due] = nil if external_task.due_date.nil? && external_task.authoritative_conflict_date?(:due_date)
+          data[:snoozeUntil] = nil if external_task.start_date.nil? && external_task.authoritative_conflict_date?(:start_date)
         end
         data
       end

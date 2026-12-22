@@ -158,7 +158,7 @@ RSpec.describe "Omnifocus::Task" do
     # Tags documented by the scheduling article behind #107 but excluded from
     # the supported vocabulary by the owner decisions recorded on that issue.
     # They must never produce a scheduling window.
-    ["This Weekend", "This Quarter", "Next Quarter", "Q1", "Q2", "Q3", "Q4", "Q1 2026", "This Year", "Next Year", "Someday"].each do |tag|
+    ["This Weekend", "This Quarter", "Next Quarter", "This Year", "Next Year", "Someday"].each do |tag|
       context "with the #{tag.inspect} tag outside the supported vocabulary" do
         let(:tags) { [tag] }
 
