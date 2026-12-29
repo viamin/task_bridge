@@ -40,7 +40,7 @@ gem "base64", "~> 0.2"
 gem "mutex_m", "~> 0.2"
 
 # https://github.com/ruby/csv
-gem "csv", "~> 3.3"
+gem "csv", "~> 3.4"
 
 # https://github.com/thekompanee/chamber
 gem "chamber", "~> 3.0"
@@ -79,7 +79,7 @@ gem "loofah", "~> 2.25"
 gem "memo_wise", "~> 1.7"
 
 # https://github.com/sparklemotion/nokogiri
-gem "nokogiri", "~> 1.19"
+gem "nokogiri", "~> 1.20"
 
 # https://gitlab.com/oauth-xx/oauth
 gem "oauth", "~> 1.1"
